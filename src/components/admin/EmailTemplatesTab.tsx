@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Button, Input, Spinner, Tab, Tabs, Textarea } from "@/components/ui";
+import { Button, Input, Select, Spinner, Tab, Tabs, Textarea } from "@/components/ui";
 import WaveSkeleton from "@/components/ui/WaveSkeleton";
 import { toast } from "@/components/ui/Toast";
 import { useTranslation } from "react-i18next";
+import { languages } from "@/i18n/client";
 
 type EmailType = "share" | "verify" | "reset";
 
@@ -66,6 +67,8 @@ export default function EmailTemplatesTab() {
     resetEmailText: null,
   });
   const [defaults, setDefaults] = useState<DefaultTemplates | null>(null);
+  const [templatesLocale, setTemplatesLocale] = useState<string | null>(null);
+  const [localeSaving, setLocaleSaving] = useState(false);
 
   const [subject, setSubject] = useState("");
   const [html, setHtml] = useState("");
@@ -80,6 +83,8 @@ export default function EmailTemplatesTab() {
 
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  // Fields typed but not saved yet, kept when a language change reloads the defaults
+  const keptEditsRef = useRef<Partial<Record<"subject" | "html" | "text", string>> | null>(null);
 
   const fetchTemplates = useCallback(async () => {
     try {
@@ -89,6 +94,7 @@ export default function EmailTemplatesTab() {
       const data = await res.json();
       setTemplates(data.templates);
       setDefaults(data.defaults);
+      setTemplatesLocale(data.emailTemplatesLocale ?? null);
     } catch (err) {
       console.error(err);
       toast.error(t("admin.email_templates.error_load", "Failed to load email templates."));
@@ -104,9 +110,11 @@ export default function EmailTemplatesTab() {
   useEffect(() => {
     if (!defaults) return;
     const fields = TEMPLATE_KEYS[activeType];
-    setSubject(templates[fields.subject] ?? defaults[fields.subject]);
-    setHtml(templates[fields.html] ?? defaults[fields.html]);
-    setText(templates[fields.text] ?? defaults[fields.text]);
+    const kept = keptEditsRef.current;
+    keptEditsRef.current = null;
+    setSubject(kept?.subject ?? templates[fields.subject] ?? defaults[fields.subject]);
+    setHtml(kept?.html ?? templates[fields.html] ?? defaults[fields.html]);
+    setText(kept?.text ?? templates[fields.text] ?? defaults[fields.text]);
   }, [activeType, templates, defaults]);
 
   const refreshPreview = useCallback(async () => {
@@ -167,12 +175,47 @@ export default function EmailTemplatesTab() {
       if (!res.ok) throw new Error("Save failed");
       const data = await res.json();
       setTemplates((prev) => ({ ...prev, ...data.templates }));
+      setTemplatesLocale(data.emailTemplatesLocale ?? null);
+      setDefaults(data.defaults);
       toast.success(t("admin.save_success", "Changes saved successfully"));
     } catch (err) {
       console.error(err);
       toast.error(t("admin.save_error", "Error saving changes"));
     } finally {
       setSaving(false);
+    }
+  };
+
+  // The language is saved on change: the preview and the e-mails that are really sent use the saved value.
+  const handleLocaleChange = async (value: string) => {
+    const next = value || null;
+    setLocaleSaving(true);
+    try {
+      const res = await fetch("/api/admin/email-templates", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ emailTemplatesLocale: next }),
+      });
+      if (!res.ok) throw new Error("Language save failed");
+      const data = await res.json();
+      // Edits not saved yet survive the reload of the defaults
+      if (defaults) {
+        const f = TEMPLATE_KEYS[activeType];
+        const shown = (key: keyof EmailTemplates) => templates[key] ?? defaults[key];
+        keptEditsRef.current = {
+          ...(subject !== shown(f.subject) && { subject }),
+          ...(html !== shown(f.html) && { html }),
+          ...(text !== shown(f.text) && { text }),
+        };
+      }
+      setTemplatesLocale(data.emailTemplatesLocale ?? null);
+      setDefaults(data.defaults);
+      toast.success(t("admin.save_success", "Changes saved successfully"));
+    } catch (err) {
+      console.error(err);
+      toast.error(t("admin.save_error", "Error saving changes"));
+    } finally {
+      setLocaleSaving(false);
     }
   };
 
@@ -195,6 +238,8 @@ export default function EmailTemplatesTab() {
       if (!res.ok) throw new Error("Reset failed");
       const data = await res.json();
       setTemplates((prev) => ({ ...prev, ...data.templates }));
+      setTemplatesLocale(data.emailTemplatesLocale ?? null);
+      setDefaults(data.defaults);
       toast.success(t("admin.save_success", "Changes saved successfully"));
     } catch (err) {
       console.error(err);
@@ -257,6 +302,28 @@ export default function EmailTemplatesTab() {
             "Customize the HTML/text content and subject line of outgoing emails. Use {{appName}}, {{shareTitle}}, {{shareUrl}}, {{verifyUrl}}, or {{resetUrl}} as placeholders."
           )}
         </p>
+      </div>
+
+      <div className="mb-6 max-w-sm">
+        <Select
+          label={t("admin.email_templates.language_label", "Default templates language")}
+          helperText={t(
+            "admin.email_templates.language_hint",
+            "Language of the default templates. Customized templates stay as written; the reset button applies this language to one of them."
+          )}
+          value={templatesLocale ?? ""}
+          onChange={(e) => handleLocaleChange(e.target.value)}
+          disabled={localeSaving}
+        >
+          <option value="">
+            {t("admin.email_templates.language_instance_default", "Instance default")}
+          </option>
+          {languages.map((lang) => (
+            <option key={lang.code} value={lang.code}>
+              {lang.label}
+            </option>
+          ))}
+        </Select>
       </div>
 
       <Tabs

@@ -686,6 +686,9 @@
     "email_templates": {
       "title": "E-mailsjablonen",
       "description": "Pas het onderwerp en de inhoud van uitgaande e-mails aan. Plaatshouders: {{appName}}, {{shareTitle}}, {{shareUrl}}, {{verifyUrl}}, {{resetUrl}}.",
+      "language_label": "Taal van de standaardsjablonen",
+      "language_hint": "Taal van de standaardsjablonen. Aangepaste sjablonen blijven zoals ze zijn; de resetknop past deze taal toe op een aangepast sjabloon.",
+      "language_instance_default": "Standaard van de instantie",
       "type_share": "Deel-e-mail",
       "type_verify": "Verificatie-e-mail",
       "type_reset": "E-mail voor wachtwoordreset",
@@ -882,6 +885,40 @@
     "success": "E-mail verzonden",
     "error_invalid": "Voer ten minste één geldig e-mailadres in.",
     "error_send": "Kon de e-mail niet verzenden. Probeer het opnieuw."
+  },
+  "email": {
+    "share": {
+      "subject": "Iemand heeft \"{{shareTitle}}\" met je gedeeld – {{appName}}",
+      "heading": "Je hebt een gedeeld item ontvangen",
+      "body": "Iemand heeft <strong>{{shareTitle}}</strong> met je gedeeld via <strong>{{appName}}</strong>.",
+      "button": "Open het gedeelde item",
+      "copy_url": "Of kopieer deze URL:",
+      "text": "Iemand heeft \"{{shareTitle}}\" met je gedeeld via {{appName}}:\n\n{{shareUrl}}"
+    },
+    "verify": {
+      "subject": "Bevestig je e-mailadres – {{appName}}",
+      "heading": "E-mailverificatie",
+      "body": "Klik op de knop hieronder om je e-mailadres voor <strong>{{appName}}</strong> te bevestigen.",
+      "button": "E-mailadres bevestigen",
+      "expires": "Deze link verloopt over 24 uur.",
+      "ignore": "Als je geen account bij {{appName}} hebt aangemaakt, kun je deze e-mail negeren.",
+      "copy_url": "Of kopieer deze URL:",
+      "text": "Bevestig je e-mailadres voor {{appName}}:\n\n{{verifyUrl}}\n\nDeze link verloopt over 24 uur."
+    },
+    "reset": {
+      "subject": "Stel je wachtwoord opnieuw in – {{appName}}",
+      "heading": "Stel je wachtwoord opnieuw in",
+      "body": "We hebben een verzoek ontvangen om het wachtwoord van je <strong>{{appName}}</strong>-account opnieuw in te stellen. Klik op de knop hieronder om een nieuw wachtwoord te kiezen.",
+      "button": "Nieuw wachtwoord instellen",
+      "expires": "Deze link verloopt over 1 uur en kan maar één keer worden gebruikt.",
+      "ignore": "Als je dit niet hebt aangevraagd, kun je deze e-mail negeren: je wachtwoord verandert niet.",
+      "copy_url": "Of kopieer deze URL:",
+      "text": "We hebben een verzoek ontvangen om je {{appName}}-wachtwoord opnieuw in te stellen. Kies hier een nieuw wachtwoord:\n\n{{resetUrl}}\n\nDeze link verloopt over 1 uur en kan maar één keer worden gebruikt. Als je dit niet hebt aangevraagd, negeer dan deze e-mail: je wachtwoord verandert niet."
+    },
+    "access": {
+      "subject": "Je gedeelde item is geopend – {{appName}}",
+      "text": "Je gedeelde item {{shareUrl}} is geopend op {{when}}.\n\nJe krijgt maximaal één zo'n e-mail per gedeeld item per uur. Je kunt deze e-mails uitschakelen in je profiel."
+    }
   },
   "terms_of_use": {
     "loading": "Gebruiksvoorwaarden laden…",

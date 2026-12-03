@@ -23,6 +23,7 @@ type SmtpSettings = {
   smtpPassword: string | null;
   smtpFrom: string | null;
   smtpSecure: boolean;
+  emailTemplatesLocale: string | null;
 };
 
 async function authenticateAdmin(request: NextRequest) {
@@ -55,7 +56,8 @@ function buildTransporter(settings: SmtpSettings) {
 function renderTestEmail(
   payload: TestPayload,
   appName: string,
-  userEmail: string
+  userEmail: string,
+  locale: string | null
 ): { subject: string; html: string; text: string } | null {
   const baseUrl = process.env.NEXTAUTH_URL || "https://example.com";
   const overrides = { subject: payload.subject, html: payload.html, text: payload.text };
@@ -63,7 +65,8 @@ function renderTestEmail(
   if (payload.type === "share") {
     return renderShareEmail(
       { appName, shareTitle: "example-file.pdf", shareUrl: `${baseUrl}/f/abc123` },
-      overrides
+      overrides,
+      locale
     );
   }
   if (payload.type === "verify") {
@@ -72,13 +75,15 @@ function renderTestEmail(
         appName,
         verifyUrl: `${baseUrl}/auth/verify-email?token=test-token&email=${encodeURIComponent(userEmail)}`,
       },
-      overrides
+      overrides,
+      locale
     );
   }
   if (payload.type === "reset") {
     return renderResetEmail(
       { appName, resetUrl: `${baseUrl}/auth/reset-password?token=test-token` },
-      overrides
+      overrides,
+      locale
     );
   }
   return null;
@@ -104,6 +109,7 @@ export async function POST(request: NextRequest) {
         smtpPassword: true,
         smtpFrom: true,
         smtpSecure: true,
+        emailTemplatesLocale: true,
       },
     })) as SmtpSettings | null;
 
@@ -113,7 +119,12 @@ export async function POST(request: NextRequest) {
 
     const appName = settings.appName || "SnowShare";
     const fromAddress = settings.smtpFrom || settings.smtpUser || `noreply@snowshare`;
-    const rendered = renderTestEmail(payload, appName, auth.user.email!);
+    const rendered = renderTestEmail(
+      payload,
+      appName,
+      auth.user.email!,
+      settings.emailTemplatesLocale
+    );
 
     if (!rendered) {
       return apiError(request, ErrorCode.INVALID_REQUEST);

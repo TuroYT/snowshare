@@ -1,6 +1,11 @@
 import nodemailer from "nodemailer";
 import { getSettingsCached } from "@/lib/settings";
-import { renderResetEmail, renderShareEmail, renderVerifyEmail } from "@/lib/email-templates";
+import {
+  renderAccessNotificationEmail,
+  renderResetEmail,
+  renderShareEmail,
+  renderVerifyEmail,
+} from "@/lib/email-templates";
 
 async function getSmtpConfig() {
   const settings = await getSettingsCached();
@@ -47,7 +52,8 @@ export async function sendVerificationEmail(email: string, token: string): Promi
       subject: config.verifyEmailSubject,
       html: config.verifyEmailHtml,
       text: config.verifyEmailText,
-    }
+    },
+    config.emailTemplatesLocale
   );
 
   await transporter.sendMail({
@@ -76,7 +82,8 @@ export async function sendResetLinkEmail(email: string, token: string): Promise<
       subject: config.resetEmailSubject,
       html: config.resetEmailHtml,
       text: config.resetEmailText,
-    }
+    },
+    config.emailTemplatesLocale
   );
 
   await createSmtpTransporter(config).sendMail({
@@ -111,7 +118,8 @@ export async function sendShareEmail(
       subject: config.shareEmailSubject,
       html: config.shareEmailHtml,
       text: config.shareEmailText,
-    }
+    },
+    config.emailTemplatesLocale
   );
 
   for (const recipient of recipients) {
@@ -139,11 +147,16 @@ export async function sendAccessNotificationEmail(
   const fromAddress = config.smtpFrom || config.smtpUser || `noreply@snowshare`;
   const when = accessedAt.toISOString().replace("T", " ").slice(0, 16) + " UTC";
 
+  const { subject, text } = renderAccessNotificationEmail(
+    { appName, shareUrl, when },
+    config.emailTemplatesLocale
+  );
+
   await createSmtpTransporter(config).sendMail({
     from: `"${appName}" <${fromAddress}>`,
     to,
-    subject: `Your share was opened – ${appName}`,
-    text: `Your share ${shareUrl} was opened on ${when}.\n\nYou get at most one such e-mail per share per hour. You can turn these e-mails off in your profile.`,
+    subject,
+    text,
   });
 
   return true;

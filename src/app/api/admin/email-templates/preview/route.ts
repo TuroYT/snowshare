@@ -25,9 +25,10 @@ export async function POST(request: NextRequest) {
     };
 
     const settings = await prisma.settings.findFirst({
-      select: { appName: true },
+      select: { appName: true, emailTemplatesLocale: true },
     });
     const appName = settings?.appName || "SnowShare";
+    const locale = settings?.emailTemplatesLocale;
 
     if (type === "share") {
       const result = renderShareEmail(
@@ -36,7 +37,8 @@ export async function POST(request: NextRequest) {
           shareTitle: "example-file.pdf",
           shareUrl: "https://example.com/f/abc123",
         },
-        { subject, html, text }
+        { subject, html, text },
+        locale
       );
       return NextResponse.json({ preview: result });
     } else if (type === "verify") {
@@ -46,7 +48,8 @@ export async function POST(request: NextRequest) {
           verifyUrl:
             "https://example.com/auth/verify-email?token=example-token&email=user%40example.com",
         },
-        { subject, html, text }
+        { subject, html, text },
+        locale
       );
       return NextResponse.json({ preview: result });
     } else if (type === "reset") {
@@ -55,7 +58,8 @@ export async function POST(request: NextRequest) {
           appName,
           resetUrl: "https://example.com/auth/reset-password?token=example-token",
         },
-        { subject, html, text }
+        { subject, html, text },
+        locale
       );
       return NextResponse.json({ preview: result });
     }

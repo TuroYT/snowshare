@@ -686,6 +686,9 @@
     "email_templates": {
       "title": "Plantillas de correo",
       "description": "Edita el asunto y el cuerpo de los correos salientes. Variables: {{appName}}, {{shareTitle}}, {{shareUrl}}, {{verifyUrl}}, {{resetUrl}}.",
+      "language_label": "Idioma de las plantillas predeterminadas",
+      "language_hint": "Idioma de las plantillas predeterminadas. Las plantillas personalizadas no cambian; el botón de restablecer aplica este idioma a una de ellas.",
+      "language_instance_default": "Predeterminado de la instancia",
       "type_share": "Correo de compartir",
       "type_verify": "Correo de verificación",
       "type_reset": "Correo de restablecimiento de contraseña",
@@ -882,6 +885,40 @@
     "success": "Correo enviado",
     "error_invalid": "Introduce al menos una dirección de correo válida.",
     "error_send": "No se pudo enviar el correo. Inténtalo de nuevo."
+  },
+  "email": {
+    "share": {
+      "subject": "Alguien ha compartido «{{shareTitle}}» contigo – {{appName}}",
+      "heading": "Has recibido un recurso compartido",
+      "body": "Alguien ha compartido <strong>{{shareTitle}}</strong> contigo a través de <strong>{{appName}}</strong>.",
+      "button": "Acceder al recurso compartido",
+      "copy_url": "O copia esta URL:",
+      "text": "Alguien ha compartido «{{shareTitle}}» contigo a través de {{appName}}:\n\n{{shareUrl}}"
+    },
+    "verify": {
+      "subject": "Verifica tu correo electrónico – {{appName}}",
+      "heading": "Verificación del correo electrónico",
+      "body": "Haz clic en el botón de abajo para verificar tu dirección de correo electrónico en <strong>{{appName}}</strong>.",
+      "button": "Verificar correo electrónico",
+      "expires": "Este enlace caduca en 24 horas.",
+      "ignore": "Si no has creado una cuenta en {{appName}}, puedes ignorar este correo.",
+      "copy_url": "O copia esta URL:",
+      "text": "Verifica tu correo electrónico en {{appName}}:\n\n{{verifyUrl}}\n\nEste enlace caduca en 24 horas."
+    },
+    "reset": {
+      "subject": "Restablece tu contraseña – {{appName}}",
+      "heading": "Restablece tu contraseña",
+      "body": "Hemos recibido una solicitud para restablecer la contraseña de tu cuenta de <strong>{{appName}}</strong>. Haz clic en el botón de abajo para elegir una nueva.",
+      "button": "Establecer una nueva contraseña",
+      "expires": "Este enlace caduca en 1 hora y solo puede usarse una vez.",
+      "ignore": "Si no lo has solicitado, puedes ignorar este correo: tu contraseña no cambiará.",
+      "copy_url": "O copia esta URL:",
+      "text": "Hemos recibido una solicitud para restablecer tu contraseña de {{appName}}. Elige una nueva aquí:\n\n{{resetUrl}}\n\nEste enlace caduca en 1 hora y solo puede usarse una vez. Si no lo has solicitado, ignora este correo: tu contraseña no cambiará."
+    },
+    "access": {
+      "subject": "Tu recurso compartido se ha abierto – {{appName}}",
+      "text": "Tu recurso compartido {{shareUrl}} se abrió el {{when}}.\n\nRecibes como máximo un correo de este tipo por recurso compartido y por hora. Puedes desactivar estos correos en tu perfil."
+    }
   },
   "terms_of_use": {
     "loading": "Cargando los términos de uso…",

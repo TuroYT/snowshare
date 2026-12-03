@@ -686,6 +686,9 @@
     "email_templates": {
       "title": "Szablony e-mail",
       "description": "Edytuj temat i treść wychodzących e-maili. Zmienne: {{appName}}, {{shareTitle}}, {{shareUrl}}, {{verifyUrl}}, {{resetUrl}}.",
+      "language_label": "Język domyślnych szablonów",
+      "language_hint": "Język domyślnych szablonów. Dostosowane szablony pozostają bez zmian; przycisk przywracania zastosuje ten język do wybranego z nich.",
+      "language_instance_default": "Domyślny język instancji",
       "type_share": "E-mail udostępniania",
       "type_verify": "E-mail weryfikacyjny",
       "type_reset": "E-mail resetowania hasła",
@@ -882,6 +885,40 @@
     "success": "E-mail wysłany",
     "error_invalid": "Podaj co najmniej jeden prawidłowy adres e-mail.",
     "error_send": "Nie udało się wysłać e-maila. Spróbuj ponownie."
+  },
+  "email": {
+    "share": {
+      "subject": "Ktoś udostępnił Ci „{{shareTitle}}” – {{appName}}",
+      "heading": "Otrzymano udostępnienie",
+      "body": "Ktoś udostępnił Ci <strong>{{shareTitle}}</strong> przez <strong>{{appName}}</strong>.",
+      "button": "Otwórz udostępnienie",
+      "copy_url": "Lub skopiuj ten adres URL:",
+      "text": "Ktoś udostępnił Ci „{{shareTitle}}” przez {{appName}}:\n\n{{shareUrl}}"
+    },
+    "verify": {
+      "subject": "Potwierdź swój adres e-mail – {{appName}}",
+      "heading": "Weryfikacja adresu e-mail",
+      "body": "Kliknij przycisk poniżej, aby potwierdzić swój adres e-mail w <strong>{{appName}}</strong>.",
+      "button": "Potwierdź adres e-mail",
+      "expires": "Ten link wygasa po 24 godzinach.",
+      "ignore": "Jeśli konto w {{appName}} nie zostało założone przez Ciebie, możesz bezpiecznie zignorować tę wiadomość.",
+      "copy_url": "Lub skopiuj ten adres URL:",
+      "text": "Potwierdź swój adres e-mail w {{appName}}:\n\n{{verifyUrl}}\n\nTen link wygasa po 24 godzinach."
+    },
+    "reset": {
+      "subject": "Zresetuj hasło – {{appName}}",
+      "heading": "Zresetuj hasło",
+      "body": "Otrzymaliśmy prośbę o zresetowanie hasła do Twojego konta <strong>{{appName}}</strong>. Kliknij przycisk poniżej, aby ustawić nowe.",
+      "button": "Ustaw nowe hasło",
+      "expires": "Ten link wygasa po 1 godzinie i można go użyć tylko raz.",
+      "ignore": "Jeśli prośba nie pochodzi od Ciebie, możesz bezpiecznie zignorować tę wiadomość: Twoje hasło się nie zmieni.",
+      "copy_url": "Lub skopiuj ten adres URL:",
+      "text": "Otrzymaliśmy prośbę o zresetowanie hasła do konta {{appName}}. Ustaw nowe hasło tutaj:\n\n{{resetUrl}}\n\nTen link wygasa po 1 godzinie i można go użyć tylko raz. Jeśli prośba nie pochodzi od Ciebie, zignoruj tę wiadomość: Twoje hasło się nie zmieni."
+    },
+    "access": {
+      "subject": "Twoje udostępnienie zostało otwarte – {{appName}}",
+      "text": "Twoje udostępnienie {{shareUrl}} zostało otwarte {{when}}.\n\nOtrzymujesz najwyżej jedną taką wiadomość na udostępnienie na godzinę. Możesz wyłączyć te wiadomości w swoim profilu."
+    }
   },
   "terms_of_use": {
     "loading": "Ładowanie warunków użytkowania…",

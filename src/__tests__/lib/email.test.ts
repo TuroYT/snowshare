@@ -26,6 +26,7 @@ import {
   sendResetLinkEmail,
   isEmailEnabled,
   sendShareEmail,
+  sendAccessNotificationEmail,
 } from "@/lib/email";
 import { prisma } from "@/lib/prisma";
 
@@ -49,6 +50,7 @@ const smtpSettings = {
   resetEmailSubject: null,
   resetEmailHtml: null,
   resetEmailText: null,
+  emailTemplatesLocale: null,
 };
 
 describe("email utility", () => {
@@ -456,6 +458,100 @@ describe("email utility", () => {
 
       const callArgs = mockSendMail.mock.calls[0][0];
       expect(callArgs.text).toBe("Get it here: https://app.example.com/f/abc");
+    });
+  });
+
+  // ─── language of the default templates ──────────────────────────────────────
+
+  describe("emailTemplatesLocale", () => {
+    it("sends the verification e-mail in Italian when the admin picked it", async () => {
+      mockSettingsFindFirst.mockResolvedValue({ ...smtpSettings, emailTemplatesLocale: "it" });
+
+      await sendVerificationEmail("user@example.com", "tok");
+
+      const args = mockSendMail.mock.calls[0][0];
+      expect(args.subject).toBe("Verifica la tua e-mail – TestApp");
+      expect(args.html).toContain("Verifica dell'indirizzo e-mail");
+      expect(args.text).toContain("Questo link scade tra 24 ore.");
+      expect(args.html).toContain("http://localhost:3000/auth/verify-email?token=tok");
+      expect(args.text).toContain("http://localhost:3000/auth/verify-email?token=tok");
+    });
+
+    it("sends the reset and share e-mails in the chosen language", async () => {
+      mockSettingsFindFirst.mockResolvedValue({ ...smtpSettings, emailTemplatesLocale: "fr" });
+
+      await sendResetLinkEmail("user@example.com", "tok");
+      await sendShareEmail("https://app.example.com/f/abc", "photo.jpg", ["a@example.com"]);
+
+      expect(mockSendMail.mock.calls[0][0].subject).toBe(
+        "Réinitialisez votre mot de passe – TestApp"
+      );
+      expect(mockSendMail.mock.calls[1][0].subject).toBe(
+        "Quelqu'un a partagé « photo.jpg » avec vous – TestApp"
+      );
+    });
+
+    it("keeps a customised template when the language is set", async () => {
+      mockSettingsFindFirst.mockResolvedValue({
+        ...smtpSettings,
+        emailTemplatesLocale: "fr",
+        shareEmailSubject: "Custom {{shareTitle}}",
+        shareEmailText: "Custom text {{shareUrl}}",
+      });
+
+      await sendShareEmail("https://app.example.com/f/abc", "photo.jpg", ["a@example.com"]);
+
+      const args = mockSendMail.mock.calls[0][0];
+      expect(args.subject).toBe("Custom photo.jpg");
+      expect(args.text).toBe("Custom text https://app.example.com/f/abc");
+      expect(args.html).toContain("Accéder au partage");
+    });
+
+    it("sends English when no language is stored", async () => {
+      mockSettingsFindFirst.mockResolvedValue(smtpSettings);
+
+      await sendVerificationEmail("user@example.com", "tok");
+
+      expect(mockSendMail.mock.calls[0][0].subject).toBe("Verify your email – TestApp");
+    });
+
+    it("treats a stored language that is no longer supported as unset", async () => {
+      mockSettingsFindFirst.mockResolvedValue({ ...smtpSettings, emailTemplatesLocale: "xx" });
+
+      await sendVerificationEmail("user@example.com", "tok");
+
+      expect(mockSendMail.mock.calls[0][0].subject).toBe("Verify your email – TestApp");
+    });
+
+    it("translates the access notification", async () => {
+      mockSettingsFindFirst.mockResolvedValue({ ...smtpSettings, emailTemplatesLocale: "de" });
+
+      await sendAccessNotificationEmail(
+        "owner@example.com",
+        "https://app.example.com/f/abc",
+        new Date("2026-12-03T10:05:00Z")
+      );
+
+      const args = mockSendMail.mock.calls[0][0];
+      expect(args.subject).toBe("Ihre Freigabe wurde geöffnet – TestApp");
+      expect(args.text).toContain("https://app.example.com/f/abc");
+      expect(args.text).toContain("2026-12-03 10:05 UTC");
+    });
+
+    it("keeps the English access notification unchanged", async () => {
+      mockSettingsFindFirst.mockResolvedValue(smtpSettings);
+
+      await sendAccessNotificationEmail(
+        "owner@example.com",
+        "https://app.example.com/f/abc",
+        new Date("2026-12-03T10:05:00Z")
+      );
+
+      const args = mockSendMail.mock.calls[0][0];
+      expect(args.subject).toBe("Your share was opened – TestApp");
+      expect(args.text).toBe(
+        "Your share https://app.example.com/f/abc was opened on 2026-12-03 10:05 UTC.\n\nYou get at most one such e-mail per share per hour. You can turn these e-mails off in your profile."
+      );
     });
   });
 });

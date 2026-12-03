@@ -686,6 +686,9 @@
     "email_templates": {
       "title": "Email templates",
       "description": "Edit the subject and body of outgoing emails. Placeholders: {{appName}}, {{shareTitle}}, {{shareUrl}}, {{verifyUrl}}, {{resetUrl}}.",
+      "language_label": "Default templates language",
+      "language_hint": "Language of the default templates. Customized templates stay as written; the reset button applies this language to one of them.",
+      "language_instance_default": "Instance default",
       "type_share": "Share email",
       "type_verify": "Verification email",
       "type_reset": "Password reset email",
@@ -882,6 +885,40 @@
     "success": "Email sent",
     "error_invalid": "Enter at least one valid email address.",
     "error_send": "Could not send the email. Try again."
+  },
+  "email": {
+    "share": {
+      "subject": "Someone shared \"{{shareTitle}}\" with you – {{appName}}",
+      "heading": "You received a share",
+      "body": "Someone shared <strong>{{shareTitle}}</strong> with you via <strong>{{appName}}</strong>.",
+      "button": "Access the share",
+      "copy_url": "Or copy this URL:",
+      "text": "Someone shared \"{{shareTitle}}\" with you via {{appName}}:\n\n{{shareUrl}}"
+    },
+    "verify": {
+      "subject": "Verify your email – {{appName}}",
+      "heading": "Email Verification",
+      "body": "Please click the button below to verify your email address for <strong>{{appName}}</strong>.",
+      "button": "Verify Email",
+      "expires": "This link expires in 24 hours.",
+      "ignore": "If you didn&#39;t create an account on {{appName}}, you can safely ignore this email.",
+      "copy_url": "Or copy this URL:",
+      "text": "Verify your email for {{appName}}:\n\n{{verifyUrl}}\n\nThis link expires in 24 hours."
+    },
+    "reset": {
+      "subject": "Reset your password – {{appName}}",
+      "heading": "Reset your password",
+      "body": "We received a request to reset the password of your <strong>{{appName}}</strong> account. Click the button below to choose a new one.",
+      "button": "Set a new password",
+      "expires": "This link expires in 1 hour and can be used once.",
+      "ignore": "If you didn&#39;t ask for this, you can safely ignore this email: your password will not change.",
+      "copy_url": "Or copy this URL:",
+      "text": "We received a request to reset your {{appName}} password. Choose a new one here:\n\n{{resetUrl}}\n\nThis link expires in 1 hour and can be used once. If you didn't ask for this, ignore this email: your password will not change."
+    },
+    "access": {
+      "subject": "Your share was opened – {{appName}}",
+      "text": "Your share {{shareUrl}} was opened on {{when}}.\n\nYou get at most one such e-mail per share per hour. You can turn these e-mails off in your profile."
+    }
   },
   "terms_of_use": {
     "loading": "Loading terms of use…",

@@ -21,7 +21,11 @@ import {
   DEFAULT_VERIFY_SUBJECT,
   DEFAULT_VERIFY_HTML,
   DEFAULT_VERIFY_TEXT,
+  getDefaultTemplates,
+  resolveEmailLocale,
+  renderAccessNotificationEmail,
 } from "@/lib/email-templates";
+import { SUPPORTED_LOCALES } from "@/lib/i18n-server";
 
 describe("email-templates", () => {
   // ─── renderTemplate ─────────────────────────────────────────────────────────
@@ -309,6 +313,174 @@ describe("email-templates", () => {
       });
       expect(html).not.toContain("onclick");
       expect(html).not.toContain("<script>");
+    });
+  });
+
+  // ─── translated default templates ───────────────────────────────────────────
+
+  describe("default templates by language", () => {
+    const shareVars = { appName: "App", shareTitle: "report.pdf", shareUrl: "https://x.test/f/a" };
+    const verifyVars = { appName: "App", verifyUrl: "https://x.test/v?token=t" };
+    const resetVars = { appName: "App", resetUrl: "https://x.test/r?token=t" };
+    const URL_VAR = { share: "shareUrl", verify: "verifyUrl", reset: "resetUrl" } as const;
+
+    it("keeps the English output byte-identical to the historical constants", () => {
+      const en = getDefaultTemplates("en");
+      expect(en.share.subject).toBe(`Someone shared "{{shareTitle}}" with you – {{appName}}`);
+      expect(en.share.html)
+        .toBe(`<div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 24px;">
+  <h2 style="color: #111827;">You received a share</h2>
+  <p style="color: #374151;">Someone shared <strong>{{shareTitle}}</strong> with you via <strong>{{appName}}</strong>.</p>
+  <a href="{{shareUrl}}"
+     style="display: inline-block; margin: 16px 0; padding: 12px 24px; background: #3B82F6; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: 600;">
+    Access the share
+  </a>
+  <hr style="border: none; border-top: 1px solid #E5E7EB; margin: 24px 0;" />
+  <p style="color: #9CA3AF; font-size: 12px;">Or copy this URL: {{shareUrl}}</p>
+</div>`);
+      expect(en.verify.html).toContain("If you didn&#39;t create an account on {{appName}}");
+      expect(en.reset.text).toContain("If you didn't ask for this");
+      expect(DEFAULT_SHARE_HTML).toBe(en.share.html);
+      expect(DEFAULT_VERIFY_TEXT).toBe(en.verify.text);
+      expect(DEFAULT_RESET_SUBJECT).toBe(en.reset.subject);
+    });
+
+    it("renders an English e-mail when no language is given and the env default is English", () => {
+      const result = renderVerifyEmail(verifyVars);
+      expect(result.subject).toBe("Verify your email – App");
+      expect(result.text).toContain("This link expires in 24 hours.");
+    });
+
+    it("renders subject, HTML and text in the chosen language", () => {
+      const result = renderVerifyEmail(verifyVars, undefined, "it");
+      expect(result.subject).toBe("Verifica la tua e-mail – App");
+      expect(result.html).toContain("Verifica dell'indirizzo e-mail");
+      expect(result.html).toContain("https://x.test/v?token=t");
+      expect(result.text).toContain("Questo link scade tra 24 ore.");
+      expect(result.text).toContain("https://x.test/v?token=t");
+    });
+
+    it("translates the share and reset e-mails too", () => {
+      expect(renderShareEmail(shareVars, undefined, "fr").subject).toBe(
+        "Quelqu'un a partagé « report.pdf » avec vous – App"
+      );
+      expect(renderResetEmail(resetVars, undefined, "de").subject).toBe(
+        "Passwort zurücksetzen – App"
+      );
+    });
+
+    it("never touches a customised template, whatever the language", () => {
+      const result = renderShareEmail(
+        shareVars,
+        {
+          subject: "Custom {{shareTitle}}",
+          html: "<p>Custom {{shareUrl}}</p>",
+          text: "Custom text",
+        },
+        "fr"
+      );
+      expect(result.subject).toBe("Custom report.pdf");
+      expect(result.html).toBe("<p>Custom https://x.test/f/a</p>");
+      expect(result.text).toBe("Custom text");
+    });
+
+    it("translates only the fields that are not customised", () => {
+      const result = renderShareEmail(shareVars, { subject: "Custom" }, "fr");
+      expect(result.subject).toBe("Custom");
+      expect(result.html).toContain("Accéder au partage");
+      expect(result.text).toContain("Quelqu'un a partagé");
+    });
+
+    it.each([null, undefined, "xx", "", "FR", "fr-FR"])(
+      "falls back to the instance default for an unsupported language (%p)",
+      (value) => {
+        expect(resolveEmailLocale(value)).toBe("en");
+        expect(getDefaultTemplates(value)).toEqual(getDefaultTemplates("en"));
+        expect(renderResetEmail(resetVars, undefined, value).subject).toBe(
+          "Reset your password – App"
+        );
+      }
+    );
+
+    it("resolves every supported language to itself", () => {
+      for (const locale of SUPPORTED_LOCALES) expect(resolveEmailLocale(locale)).toBe(locale);
+    });
+
+    describe.each(SUPPORTED_LOCALES)("locale %s", (locale) => {
+      const defaults = getDefaultTemplates(locale);
+
+      it.each(["share", "verify", "reset"] as const)("%s keeps its placeholders", (type) => {
+        const urlVar = `{{${URL_VAR[type]}}}`;
+        expect(defaults[type].subject).toContain("{{appName}}");
+        expect(defaults[type].html).toContain("{{appName}}");
+        expect(defaults[type].text).toContain(urlVar);
+        // the URL is the button target and the copy-paste fallback
+        expect(defaults[type].html.split(urlVar)).toHaveLength(3);
+        expect(defaults[type].html).toContain(`<a href="${urlVar}"`);
+        if (type === "share") {
+          expect(defaults.share.subject).toContain("{{shareTitle}}");
+          expect(defaults.share.html).toContain("{{shareTitle}}");
+          expect(defaults.share.text).toContain("{{shareTitle}}");
+        }
+      });
+
+      it.each(["share", "verify", "reset"] as const)(
+        "%s HTML is well formed and has no missing translation",
+        (type) => {
+          const html = defaults[type].html;
+          // no untranslated key leaking through
+          expect(html).not.toMatch(/email\.(share|verify|reset)\./);
+          // only the layout's own tags: no stray angle bracket from the copy
+          const tags = html.match(/<\/?[a-z0-9]+/g) ?? [];
+          const opened = tags.filter((t) => !t.startsWith("</") && t !== "<hr").length;
+          const closed = tags.filter((t) => t.startsWith("</")).length;
+          expect(opened).toBe(closed);
+          // quotes inside text nodes are written as entities, never raw
+          const textNodes = html.replace(/<[^>]*>/g, "|");
+          expect(textNodes).not.toContain("'");
+          expect(textNodes).not.toMatch(/&(?!#39;|amp;|lt;|gt;|quot;)/);
+          // the sanitiser must not alter the default layout
+          expect(sanitizeEmailHtml(html)).toContain("<h2");
+        }
+      );
+
+      it("renders all three e-mails with the variables filled in", () => {
+        const share = renderShareEmail(shareVars, undefined, locale);
+        const verify = renderVerifyEmail(verifyVars, undefined, locale);
+        const reset = renderResetEmail(resetVars, undefined, locale);
+        for (const mail of [share, verify, reset]) {
+          expect(mail.subject).not.toContain("{{");
+          expect(mail.html).not.toContain("{{");
+          expect(mail.text).not.toContain("{{");
+          expect(mail.subject).toContain("App");
+        }
+        expect(share.html).toContain("report.pdf");
+        expect(share.text).toContain("https://x.test/f/a");
+        expect(verify.text).toContain("https://x.test/v?token=t");
+        expect(reset.text).toContain("https://x.test/r?token=t");
+      });
+
+      it("renders the access notification", () => {
+        const mail = renderAccessNotificationEmail(
+          { appName: "App", shareUrl: "https://x.test/f/a?x=$&y", when: "2026-12-03 10:00 UTC" },
+          locale
+        );
+        expect(mail.subject).toContain("App");
+        expect(mail.text).toContain("https://x.test/f/a?x=$&y");
+        expect(mail.text).toContain("2026-12-03 10:00 UTC");
+        expect(mail.text).not.toContain("{{");
+      });
+    });
+
+    it("has distinct copy per language (no locale silently falls back to English)", () => {
+      const en = getDefaultTemplates("en");
+      for (const locale of SUPPORTED_LOCALES.filter((l) => l !== "en")) {
+        const d = getDefaultTemplates(locale);
+        for (const type of ["share", "verify", "reset"] as const) {
+          expect(d[type].subject).not.toBe(en[type].subject);
+          expect(d[type].text).not.toBe(en[type].text);
+        }
+      }
     });
   });
 });

@@ -4,17 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { invalidateSettingsCache } from "@/lib/settings";
 import { NextRequest, NextResponse } from "next/server";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
-import {
-  DEFAULT_SHARE_SUBJECT,
-  DEFAULT_SHARE_HTML,
-  DEFAULT_SHARE_TEXT,
-  DEFAULT_VERIFY_SUBJECT,
-  DEFAULT_VERIFY_HTML,
-  DEFAULT_VERIFY_TEXT,
-  DEFAULT_RESET_SUBJECT,
-  DEFAULT_RESET_HTML,
-  DEFAULT_RESET_TEXT,
-} from "@/lib/email-templates";
+import { getDefaultTemplates } from "@/lib/email-templates";
+import { isSupportedLocale } from "@/lib/i18n-server";
 
 async function requireAdminUser(request: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -44,8 +35,10 @@ export async function GET(request: NextRequest) {
         resetEmailSubject: true,
         resetEmailHtml: true,
         resetEmailText: true,
+        emailTemplatesLocale: true,
       },
     });
+    const emailTemplatesLocale = storedLocale(settings?.emailTemplatesLocale);
 
     return NextResponse.json({
       templates: {
@@ -59,22 +52,34 @@ export async function GET(request: NextRequest) {
         resetEmailHtml: settings?.resetEmailHtml ?? null,
         resetEmailText: settings?.resetEmailText ?? null,
       },
-      defaults: {
-        shareEmailSubject: DEFAULT_SHARE_SUBJECT,
-        shareEmailHtml: DEFAULT_SHARE_HTML,
-        shareEmailText: DEFAULT_SHARE_TEXT,
-        verifyEmailSubject: DEFAULT_VERIFY_SUBJECT,
-        verifyEmailHtml: DEFAULT_VERIFY_HTML,
-        verifyEmailText: DEFAULT_VERIFY_TEXT,
-        resetEmailSubject: DEFAULT_RESET_SUBJECT,
-        resetEmailHtml: DEFAULT_RESET_HTML,
-        resetEmailText: DEFAULT_RESET_TEXT,
-      },
+      emailTemplatesLocale,
+      defaults: defaultsFor(emailTemplatesLocale),
     });
   } catch (error) {
     console.error("Error fetching email templates:", error);
     return internalError(request);
   }
+}
+
+/** A stored locale that is no longer supported behaves as unset. */
+function storedLocale(value: string | null | undefined): string | null {
+  return isSupportedLocale(value) ? value : null;
+}
+
+/** Default templates of the chosen language, keyed like the template columns. */
+function defaultsFor(locale: string | null) {
+  const d = getDefaultTemplates(locale);
+  return {
+    shareEmailSubject: d.share.subject,
+    shareEmailHtml: d.share.html,
+    shareEmailText: d.share.text,
+    verifyEmailSubject: d.verify.subject,
+    verifyEmailHtml: d.verify.html,
+    verifyEmailText: d.verify.text,
+    resetEmailSubject: d.reset.subject,
+    resetEmailHtml: d.reset.html,
+    resetEmailText: d.reset.text,
+  };
 }
 
 const TEMPLATE_FIELDS = [
@@ -90,13 +95,16 @@ const TEMPLATE_FIELDS = [
 ] as const;
 
 type TemplateField = (typeof TEMPLATE_FIELDS)[number];
-type TemplateData = Partial<Record<TemplateField, string | null>>;
+type TemplateData = Partial<Record<TemplateField, string | null>> & {
+  emailTemplatesLocale?: string | null;
+};
 
 function pickProvided(data: TemplateData) {
   const out: Record<string, string | null> = {};
   for (const key of TEMPLATE_FIELDS) {
     if (data[key] !== undefined) out[key] = data[key] as string | null;
   }
+  if (data.emailTemplatesLocale !== undefined) out.emailTemplatesLocale = data.emailTemplatesLocale;
   return out;
 }
 
@@ -111,10 +119,11 @@ function buildCreateData(data: TemplateData) {
     resetEmailSubject: data.resetEmailSubject ?? null,
     resetEmailHtml: data.resetEmailHtml ?? null,
     resetEmailText: data.resetEmailText ?? null,
+    emailTemplatesLocale: data.emailTemplatesLocale ?? null,
   };
 }
 
-function pickTemplates<T extends TemplateData>(settings: T) {
+function pickTemplates(settings: Partial<Record<TemplateField, string | null>>) {
   return {
     shareEmailSubject: settings.shareEmailSubject,
     shareEmailHtml: settings.shareEmailHtml,
@@ -147,6 +156,11 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
+    const locale = data.emailTemplatesLocale;
+    if (locale !== undefined && locale !== null && !isSupportedLocale(locale)) {
+      return apiError(request, ErrorCode.INVALID_REQUEST);
+    }
+
     const existing = await prisma.settings.findFirst();
 
     const settings = existing
@@ -157,7 +171,12 @@ export async function PATCH(request: NextRequest) {
       : await prisma.settings.create({ data: buildCreateData(data) });
     invalidateSettingsCache();
 
-    return NextResponse.json({ templates: pickTemplates(settings) });
+    const emailTemplatesLocale = storedLocale(settings.emailTemplatesLocale);
+    return NextResponse.json({
+      templates: pickTemplates(settings),
+      emailTemplatesLocale,
+      defaults: defaultsFor(emailTemplatesLocale),
+    });
   } catch (error) {
     console.error("Error updating email templates:", error);
     return internalError(request);
