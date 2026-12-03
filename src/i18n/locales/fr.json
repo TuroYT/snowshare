@@ -686,6 +686,9 @@
     "email_templates": {
       "title": "Modèles d'e-mail",
       "description": "Modifiez l'objet et le contenu des e-mails envoyés. Variables : {{appName}}, {{shareTitle}}, {{shareUrl}}, {{verifyUrl}}, {{resetUrl}}.",
+      "language_label": "Langue des modèles par défaut",
+      "language_hint": "Langue des modèles par défaut. Les modèles personnalisés restent tels quels ; le bouton de réinitialisation applique cette langue à l'un d'eux.",
+      "language_instance_default": "Langue par défaut de l'instance",
       "type_share": "E-mail de partage",
       "type_verify": "E-mail de vérification",
       "type_reset": "E-mail de réinitialisation du mot de passe",
@@ -882,6 +885,40 @@
     "success": "E-mail envoyé",
     "error_invalid": "Saisissez au moins une adresse e-mail valide.",
     "error_send": "Impossible d'envoyer l'e-mail. Réessayez."
+  },
+  "email": {
+    "share": {
+      "subject": "Quelqu'un a partagé « {{shareTitle}} » avec vous – {{appName}}",
+      "heading": "Vous avez reçu un partage",
+      "body": "Quelqu&#39;un a partagé <strong>{{shareTitle}}</strong> avec vous via <strong>{{appName}}</strong>.",
+      "button": "Accéder au partage",
+      "copy_url": "Ou copiez cette adresse :",
+      "text": "Quelqu'un a partagé « {{shareTitle}} » avec vous via {{appName}} :\n\n{{shareUrl}}"
+    },
+    "verify": {
+      "subject": "Vérifiez votre adresse e-mail – {{appName}}",
+      "heading": "Vérification de l&#39;adresse e-mail",
+      "body": "Cliquez sur le bouton ci-dessous pour vérifier votre adresse e-mail pour <strong>{{appName}}</strong>.",
+      "button": "Vérifier l&#39;adresse e-mail",
+      "expires": "Ce lien expire dans 24 heures.",
+      "ignore": "Si vous n&#39;avez pas créé de compte sur {{appName}}, vous pouvez ignorer cet e-mail.",
+      "copy_url": "Ou copiez cette adresse :",
+      "text": "Vérifiez votre adresse e-mail pour {{appName}} :\n\n{{verifyUrl}}\n\nCe lien expire dans 24 heures."
+    },
+    "reset": {
+      "subject": "Réinitialisez votre mot de passe – {{appName}}",
+      "heading": "Réinitialiser votre mot de passe",
+      "body": "Nous avons reçu une demande de réinitialisation du mot de passe de votre compte <strong>{{appName}}</strong>. Cliquez sur le bouton ci-dessous pour en choisir un nouveau.",
+      "button": "Définir un nouveau mot de passe",
+      "expires": "Ce lien expire dans 1 heure et ne peut être utilisé qu&#39;une seule fois.",
+      "ignore": "Si vous n&#39;êtes pas à l&#39;origine de cette demande, ignorez cet e-mail : votre mot de passe ne changera pas.",
+      "copy_url": "Ou copiez cette adresse :",
+      "text": "Nous avons reçu une demande de réinitialisation de votre mot de passe {{appName}}. Choisissez-en un nouveau ici :\n\n{{resetUrl}}\n\nCe lien expire dans 1 heure et ne peut être utilisé qu'une seule fois. Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail : votre mot de passe ne changera pas."
+    },
+    "access": {
+      "subject": "Votre partage a été ouvert – {{appName}}",
+      "text": "Votre partage {{shareUrl}} a été ouvert le {{when}}.\n\nVous recevez au maximum un e-mail de ce type par partage et par heure. Vous pouvez désactiver ces e-mails dans votre profil."
+    }
   },
   "terms_of_use": {
     "loading": "Chargement des conditions d'utilisation…",

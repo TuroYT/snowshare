@@ -1,0 +1,9 @@
+[core]
+project_name = "t3-c4689d29-308962e0db4ac541"
+output_folder = "{project-root}/_bmad-output"
+
+[modules.core-tools]
+design_system = "DESIGN.md"
+
+[modules.method]
+repo_topology = "monorepo"

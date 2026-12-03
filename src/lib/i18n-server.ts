@@ -13,7 +13,7 @@ import it from "@/i18n/locales/it.json";
 export const SUPPORTED_LOCALES = ["fr", "en", "es", "de", "pl", "nl", "it"] as const;
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
 
-const DEFAULT_LOCALE = resolveDefaultLocale(SUPPORTED_LOCALES) as SupportedLocale;
+export const DEFAULT_LOCALE = resolveDefaultLocale(SUPPORTED_LOCALES) as SupportedLocale;
 
 const translations: Record<string, Record<string, unknown>> = {
   en,
@@ -56,7 +56,7 @@ export function translate(
   return value;
 }
 
-function isSupportedLocale(value: string | null | undefined): value is SupportedLocale {
+export function isSupportedLocale(value: string | null | undefined): value is SupportedLocale {
   return !!value && SUPPORTED_LOCALES.includes(value as SupportedLocale);
 }
 

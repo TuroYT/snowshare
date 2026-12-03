@@ -5,3 +5,4 @@ uploads/
 .tus-temp/
 e2e/
 prisma/migrations/
+_bmad/

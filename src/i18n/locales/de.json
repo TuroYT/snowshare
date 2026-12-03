@@ -686,6 +686,9 @@
     "email_templates": {
       "title": "E-Mail-Vorlagen",
       "description": "Bearbeiten Sie Betreff und Inhalt ausgehender E-Mails. Platzhalter: {{appName}}, {{shareTitle}}, {{shareUrl}}, {{verifyUrl}}, {{resetUrl}}.",
+      "language_label": "Sprache der Standardvorlagen",
+      "language_hint": "Sprache der Standardvorlagen. Angepasste Vorlagen bleiben unverändert; die Schaltfläche zum Zurücksetzen wendet diese Sprache auf eine davon an.",
+      "language_instance_default": "Standard der Instanz",
       "type_share": "Freigabe-E-Mail",
       "type_verify": "Verifizierungs-E-Mail",
       "type_reset": "E-Mail zum Zurücksetzen des Passworts",
@@ -882,6 +885,40 @@
     "success": "E-Mail gesendet",
     "error_invalid": "Geben Sie mindestens eine gültige E-Mail-Adresse ein.",
     "error_send": "E-Mail konnte nicht gesendet werden. Versuchen Sie es erneut."
+  },
+  "email": {
+    "share": {
+      "subject": "Jemand hat „{{shareTitle}}“ mit Ihnen geteilt – {{appName}}",
+      "heading": "Sie haben eine Freigabe erhalten",
+      "body": "Jemand hat <strong>{{shareTitle}}</strong> über <strong>{{appName}}</strong> mit Ihnen geteilt.",
+      "button": "Zur Freigabe",
+      "copy_url": "Oder kopieren Sie diese URL:",
+      "text": "Jemand hat „{{shareTitle}}“ über {{appName}} mit Ihnen geteilt:\n\n{{shareUrl}}"
+    },
+    "verify": {
+      "subject": "Bestätigen Sie Ihre E-Mail-Adresse – {{appName}}",
+      "heading": "E-Mail-Bestätigung",
+      "body": "Klicken Sie auf die Schaltfläche unten, um Ihre E-Mail-Adresse für <strong>{{appName}}</strong> zu bestätigen.",
+      "button": "E-Mail-Adresse bestätigen",
+      "expires": "Dieser Link läuft in 24 Stunden ab.",
+      "ignore": "Wenn Sie kein Konto bei {{appName}} erstellt haben, können Sie diese E-Mail ignorieren.",
+      "copy_url": "Oder kopieren Sie diese URL:",
+      "text": "Bestätigen Sie Ihre E-Mail-Adresse für {{appName}}:\n\n{{verifyUrl}}\n\nDieser Link läuft in 24 Stunden ab."
+    },
+    "reset": {
+      "subject": "Passwort zurücksetzen – {{appName}}",
+      "heading": "Passwort zurücksetzen",
+      "body": "Wir haben eine Anfrage erhalten, das Passwort Ihres <strong>{{appName}}</strong>-Kontos zurückzusetzen. Klicken Sie auf die Schaltfläche unten, um ein neues zu wählen.",
+      "button": "Neues Passwort festlegen",
+      "expires": "Dieser Link läuft in 1 Stunde ab und kann nur einmal verwendet werden.",
+      "ignore": "Wenn Sie dies nicht angefordert haben, können Sie diese E-Mail ignorieren: Ihr Passwort bleibt unverändert.",
+      "copy_url": "Oder kopieren Sie diese URL:",
+      "text": "Wir haben eine Anfrage erhalten, Ihr {{appName}}-Passwort zurückzusetzen. Wählen Sie hier ein neues:\n\n{{resetUrl}}\n\nDieser Link läuft in 1 Stunde ab und kann nur einmal verwendet werden. Wenn Sie dies nicht angefordert haben, ignorieren Sie diese E-Mail: Ihr Passwort bleibt unverändert."
+    },
+    "access": {
+      "subject": "Ihre Freigabe wurde geöffnet – {{appName}}",
+      "text": "Ihre Freigabe {{shareUrl}} wurde am {{when}} geöffnet.\n\nSie erhalten höchstens eine solche E-Mail pro Freigabe und Stunde. Sie können diese E-Mails in Ihrem Profil abschalten."
+    }
   },
   "terms_of_use": {
     "loading": "Nutzungsbedingungen werden geladen…",

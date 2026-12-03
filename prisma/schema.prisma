@@ -222,6 +222,7 @@ model Settings {
   resetEmailSubject         String?
   resetEmailHtml            String?
   resetEmailText            String?
+  emailTemplatesLocale      String? // Language of the default templates; null = instance default
 
   // S3-compatible object storage
   s3Enabled         Boolean @default(false)

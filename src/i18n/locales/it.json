@@ -686,6 +686,9 @@
     "email_templates": {
       "title": "Modelli email",
       "description": "Modifica l'oggetto e il contenuto delle e-mail in uscita. Segnaposto: {{appName}}, {{shareTitle}}, {{shareUrl}}, {{verifyUrl}}, {{resetUrl}}.",
+      "language_label": "Lingua dei modelli predefiniti",
+      "language_hint": "Lingua dei modelli predefiniti. I modelli personalizzati restano invariati; il pulsante di ripristino applica questa lingua a uno di essi.",
+      "language_instance_default": "Predefinita dell'istanza",
       "type_share": "Email di condivisione",
       "type_verify": "Email di verifica",
       "type_reset": "E-mail di reimpostazione della password",
@@ -882,6 +885,40 @@
     "success": "Email inviata",
     "error_invalid": "Inserisci almeno un indirizzo email valido.",
     "error_send": "Impossibile inviare l'email. Riprova."
+  },
+  "email": {
+    "share": {
+      "subject": "Qualcuno ha condiviso «{{shareTitle}}» con te – {{appName}}",
+      "heading": "Hai ricevuto una condivisione",
+      "body": "Qualcuno ha condiviso <strong>{{shareTitle}}</strong> con te tramite <strong>{{appName}}</strong>.",
+      "button": "Accedi alla condivisione",
+      "copy_url": "Oppure copia questo URL:",
+      "text": "Qualcuno ha condiviso «{{shareTitle}}» con te tramite {{appName}}:\n\n{{shareUrl}}"
+    },
+    "verify": {
+      "subject": "Verifica la tua e-mail – {{appName}}",
+      "heading": "Verifica dell&#39;indirizzo e-mail",
+      "body": "Fai clic sul pulsante qui sotto per verificare il tuo indirizzo e-mail per <strong>{{appName}}</strong>.",
+      "button": "Verifica e-mail",
+      "expires": "Questo link scade tra 24 ore.",
+      "ignore": "Se non hai creato un account su {{appName}}, puoi ignorare questa e-mail.",
+      "copy_url": "Oppure copia questo URL:",
+      "text": "Verifica la tua e-mail per {{appName}}:\n\n{{verifyUrl}}\n\nQuesto link scade tra 24 ore."
+    },
+    "reset": {
+      "subject": "Reimposta la tua password – {{appName}}",
+      "heading": "Reimposta la tua password",
+      "body": "Abbiamo ricevuto una richiesta di reimpostazione della password del tuo account <strong>{{appName}}</strong>. Fai clic sul pulsante qui sotto per sceglierne una nuova.",
+      "button": "Imposta una nuova password",
+      "expires": "Questo link scade tra 1 ora e può essere usato una sola volta.",
+      "ignore": "Se non hai fatto questa richiesta, puoi ignorare questa e-mail: la tua password non cambierà.",
+      "copy_url": "Oppure copia questo URL:",
+      "text": "Abbiamo ricevuto una richiesta di reimpostazione della tua password {{appName}}. Scegline una nuova qui:\n\n{{resetUrl}}\n\nQuesto link scade tra 1 ora e può essere usato una sola volta. Se non hai fatto questa richiesta, ignora questa e-mail: la tua password non cambierà."
+    },
+    "access": {
+      "subject": "La tua condivisione è stata aperta – {{appName}}",
+      "text": "La tua condivisione {{shareUrl}} è stata aperta il {{when}}.\n\nRiceverai al massimo una e-mail di questo tipo per condivisione all'ora. Puoi disattivare queste e-mail nel tuo profilo."
+    }
   },
   "terms_of_use": {
     "loading": "Caricamento dei termini di utilizzo…",
