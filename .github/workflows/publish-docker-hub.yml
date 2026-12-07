@@ -10,6 +10,11 @@ on:
         description: Release tag to build (e.g. v1.6.0)
         required: true
         type: string
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: true
+      DOCKERHUB_TOKEN:
+        required: true
 
 jobs:
   build-and-push:
