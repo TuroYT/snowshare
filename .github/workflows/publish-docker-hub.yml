@@ -3,6 +3,13 @@ name: Publish Docker Image to Docker Hub
 on:
   release:
     types: [published]
+  # Called by release-please.yml (a release made with GITHUB_TOKEN fires no `release` event)
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to build (e.g. v1.6.0)
+        required: true
+        type: string
 
 jobs:
   build-and-push:
@@ -16,12 +23,12 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          ref: ${{ github.event.release.target_commitish }}
+          ref: ${{ inputs.tag || github.event.release.target_commitish }}
 
       - name: Compute version from release tag
         id: version
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
         run: |
           VERSION="${TAG#v}"
           MAJOR=$(echo "$VERSION" | cut -d. -f1)
