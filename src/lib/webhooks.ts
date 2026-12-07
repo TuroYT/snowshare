@@ -1,4 +1,4 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { getSettingsCached } from "@/lib/settings";
 

@@ -1,6 +1,6 @@
 /** Time-based one-time passwords (RFC 6238: HMAC-SHA1, 6 digits, 30 s steps). */
 
-import crypto from "crypto";
+import crypto from "node:crypto";
 import { decrypt, encrypt } from "@/lib/crypto-link";
 
 const STEP_SECONDS = 30;
@@ -23,8 +23,15 @@ export function base32Encode(buf: Buffer): string {
   return out;
 }
 
+/** Drops trailing `=` padding (a loop, not a regex: `=+$` backtracks quadratically). */
+function stripPadding(input: string): string {
+  let end = input.length;
+  while (end > 0 && input[end - 1] === "=") end--;
+  return input.slice(0, end);
+}
+
 export function base32Decode(input: string): Buffer {
-  const clean = input.replace(/=+$/, "").replace(/\s+/g, "").toUpperCase();
+  const clean = stripPadding(input).replace(/\s+/g, "").toUpperCase();
   let bits = 0;
   let value = 0;
   const out: number[] = [];
@@ -53,7 +60,7 @@ export function totpCode(secret: string, counter: number): string {
   const msg = Buffer.alloc(8);
   msg.writeBigUInt64BE(BigInt(counter));
   const hmac = crypto.createHmac("sha1", base32Decode(secret)).update(msg).digest();
-  const offset = hmac[hmac.length - 1] & 0x0f;
+  const offset = hmac.at(-1)! & 0x0f;
   const binary = hmac.readUInt32BE(offset) & 0x7fffffff;
   return String(binary % 10 ** DIGITS).padStart(DIGITS, "0");
 }

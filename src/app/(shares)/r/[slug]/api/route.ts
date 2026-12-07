@@ -115,7 +115,8 @@ export async function POST(request: NextRequest, { params }: Params) {
     });
 
     const message = received.fields.message?.trim();
-    const note = `${rs.name}${message ? `\n\n${message}` : ""}`.slice(0, MAX_NOTE_LENGTH);
+    const noteBody = message ? `\n\n${message}` : "";
+    const note = `${rs.name}${noteBody}`.slice(0, MAX_NOTE_LENGTH);
 
     const share = await createFileShareRecord(
       { slug: null, passwordHash: null, expiresAt: null, maxViews: null, note },

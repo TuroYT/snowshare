@@ -196,6 +196,43 @@ export async function GET(request: NextRequest) {
   }
 }
 
+/**
+ * Saves the profile changes. A credential change must be applied to the password hash that was
+ * verified before: if an admin or a reset changed it in between, the update matches nothing
+ * (P2025) instead of undoing that change.
+ */
+async function saveProfileUpdate(
+  userId: string,
+  verifiedPasswordHash: string | null,
+  credentialChange: boolean,
+  updateData: ProfileUpdateData
+) {
+  const userUpdate = prisma.user.update({
+    where: credentialChange ? { id: userId, password: verifiedPasswordHash } : { id: userId },
+    data: updateData,
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      image: true,
+      createdAt: true,
+      defaultTab: true,
+      notifyOnAccess: true,
+    },
+  });
+
+  // A reset link requested before a new password or a new address must not outlive it (links
+  // go to the old address). Same transaction: no window to use one, and no half-done change.
+  if (updateData.password || updateData.email) {
+    const [updatedUser] = await prisma.$transaction([
+      userUpdate,
+      revokePasswordResetTokens(userId),
+    ]);
+    return updatedUser;
+  }
+  return userUpdate;
+}
+
 export async function PATCH(request: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
@@ -220,12 +257,10 @@ export async function PATCH(request: NextRequest) {
     const profileError = applyNameAndTab(request, name, defaultTab, updateData);
     if (profileError) return profileError;
 
-    if (notifyOnAccess !== undefined) {
-      if (typeof notifyOnAccess !== "boolean") {
-        return apiError(request, ErrorCode.INVALID_REQUEST);
-      }
-      updateData.notifyOnAccess = notifyOnAccess;
+    if (notifyOnAccess !== undefined && typeof notifyOnAccess !== "boolean") {
+      return apiError(request, ErrorCode.INVALID_REQUEST);
     }
+    if (typeof notifyOnAccess === "boolean") updateData.notifyOnAccess = notifyOnAccess;
 
     // Password-based accounts must re-authenticate before changing email or password
     const emailChanged = email !== undefined && email !== user.email;
@@ -253,37 +288,12 @@ export async function PATCH(request: NextRequest) {
       if (passwordError) return passwordError;
     }
 
-    // A credential change must be applied to the password hash that was verified above: if an
-    // admin or a reset changed it in between, the update matches nothing (P2025) instead of
-    // undoing that change
-    const credentialChange = emailChanged || !!newPassword;
-    const userUpdate = prisma.user.update({
-      where: credentialChange
-        ? { id: session.user.id, password: user.password }
-        : { id: session.user.id },
-      data: updateData,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        image: true,
-        createdAt: true,
-        defaultTab: true,
-        notifyOnAccess: true,
-      },
-    });
-
-    // A reset link requested before a new password or a new address must not outlive it (links
-    // go to the old address). Same transaction: no window to use one, and no half-done change.
-    let updatedUser;
-    if (updateData.password || updateData.email) {
-      [updatedUser] = await prisma.$transaction([
-        userUpdate,
-        revokePasswordResetTokens(session.user.id),
-      ]);
-    } else {
-      updatedUser = await userUpdate;
-    }
+    const updatedUser = await saveProfileUpdate(
+      session.user.id,
+      user.password,
+      emailChanged || !!newPassword,
+      updateData
+    );
 
     if (needsEmailVerification && updateData.email) {
       await sendEmailChangeVerification(updateData.email);

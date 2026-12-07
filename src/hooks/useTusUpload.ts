@@ -23,6 +23,15 @@ export interface StartTusUploadOptions {
   onError?: (message: string) => void;
 }
 
+/** abort() may throw synchronously or return a rejected promise: log both, never rethrow. */
+async function abortQuietly(upload: TusUpload): Promise<void> {
+  try {
+    await upload.abort();
+  } catch (error) {
+    console.error("useTusUpload: error aborting upload on unmount:", error);
+  }
+}
+
 /**
  * Resumable tus uploads for the file share form. tus-js-client is loaded lazily, and
  * every upload started through a hook instance is aborted on unmount.
@@ -39,14 +48,7 @@ export function useTusUpload() {
     return () => {
       unmountedRef.current = true;
       activeUploads.forEach((upload) => {
-        // abort() may throw synchronously or return a rejected promise
-        const logAbortError = (error: unknown) =>
-          console.error("useTusUpload: error aborting upload on unmount:", error);
-        try {
-          Promise.resolve(upload.abort()).catch(logAbortError);
-        } catch (error) {
-          logAbortError(error);
-        }
+        void abortQuietly(upload);
       });
       activeUploads.clear();
     };

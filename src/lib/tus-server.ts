@@ -129,45 +129,40 @@ export function parseCookies(cookieHeader: string): Record<string, string> {
   return cookies;
 }
 
-// NextAuth JWT or `Bearer sk_...` API key
-export async function authenticateFromRequest(
-  req: TusRequestLike,
-  clientIp: string
-): Promise<TusAuthResult> {
-  const authHeader = (req.headers?.authorization as string | undefined) || "";
-  if (authHeader.startsWith("Bearer ")) {
-    const rawKey = authHeader.slice(7).trim();
-    if (rawKey.startsWith("sk_")) {
-      // Same invalid-key throttling as the Next.js API routes (shared in-memory store)
-      const { getRetryAfter, recordRateLimitHit } = await import("./rate-limit.js");
-      const retryAfter = getRetryAfter("apiKey", clientIp);
-      if (retryAfter > 0) {
-        return { userId: null, isAuthenticated: false, retryAfter };
-      }
-      try {
-        const { prisma } = await import("./prisma.js");
-        const { hashApiKey } = await import("./security.js");
-        const keyHash = hashApiKey(rawKey);
-        const apiKey = await prisma.apiKey.findUnique({
-          where: { keyHash },
-          select: { id: true, userId: true, expiresAt: true },
-        });
-        if (apiKey && (!apiKey.expiresAt || apiKey.expiresAt > new Date())) {
-          // Fire and forget
-          prisma.apiKey
-            .update({ where: { id: apiKey.id }, data: { lastUsedAt: new Date() } })
-            .catch((err: Error) =>
-              console.warn("[Auth] Failed to update lastUsedAt:", err.message)
-            );
-          return { userId: apiKey.userId, isAuthenticated: true };
-        }
-        recordRateLimitHit("apiKey", clientIp);
-      } catch (error) {
-        console.error("[Auth] API key lookup error:", (error as Error).message);
-      }
-    }
-  }
+const ANONYMOUS: TusAuthResult = { userId: null, isAuthenticated: false };
 
+// `Bearer sk_...` API key. Null when the request carries no API key or the key is not valid.
+async function authenticateApiKey(rawKey: string, clientIp: string): Promise<TusAuthResult | null> {
+  // Same invalid-key throttling as the Next.js API routes (shared in-memory store)
+  const { getRetryAfter, recordRateLimitHit } = await import("./rate-limit.js");
+  const retryAfter = getRetryAfter("apiKey", clientIp);
+  if (retryAfter > 0) {
+    return { userId: null, isAuthenticated: false, retryAfter };
+  }
+  try {
+    const { prisma } = await import("./prisma.js");
+    const { hashApiKey } = await import("./security.js");
+    const keyHash = hashApiKey(rawKey);
+    const apiKey = await prisma.apiKey.findUnique({
+      where: { keyHash },
+      select: { id: true, userId: true, expiresAt: true },
+    });
+    if (apiKey && (!apiKey.expiresAt || apiKey.expiresAt > new Date())) {
+      // Fire and forget
+      prisma.apiKey
+        .update({ where: { id: apiKey.id }, data: { lastUsedAt: new Date() } })
+        .catch((err: Error) => console.warn("[Auth] Failed to update lastUsedAt:", err.message));
+      return { userId: apiKey.userId, isAuthenticated: true };
+    }
+    recordRateLimitHit("apiKey", clientIp);
+  } catch (error) {
+    console.error("[Auth] API key lookup error:", (error as Error).message);
+  }
+  return null;
+}
+
+// NextAuth JWT cookie. Null when there is no usable session.
+async function authenticateJwt(req: TusRequestLike): Promise<TusAuthResult | null> {
   try {
     const { getToken } = await import("next-auth/jwt");
     const cookies = parseCookies((req.headers?.cookie as string | undefined) || "");
@@ -185,20 +180,28 @@ export async function authenticateFromRequest(
       const { applyAccountState } = await import("./account-state.js");
       const state = await applyAccountState(token);
       if (!state.revoked && !state.mustChangePassword) {
-        return {
-          userId: token.id as string,
-          isAuthenticated: true,
-        };
+        return { userId: token.id as string, isAuthenticated: true };
       }
     }
   } catch (error) {
     console.error("[Auth] Error:", (error as Error).message);
   }
+  return null;
+}
 
-  return {
-    userId: null,
-    isAuthenticated: false,
-  };
+// NextAuth JWT or `Bearer sk_...` API key
+export async function authenticateFromRequest(
+  req: TusRequestLike,
+  clientIp: string
+): Promise<TusAuthResult> {
+  const authHeader = (req.headers?.authorization as string | undefined) || "";
+  const rawKey = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (rawKey.startsWith("sk_")) {
+    const apiKeyResult = await authenticateApiKey(rawKey, clientIp);
+    if (apiKeyResult) return apiKeyResult;
+  }
+
+  return (await authenticateJwt(req)) ?? { ...ANONYMOUS };
 }
 
 /**

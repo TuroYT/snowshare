@@ -48,9 +48,9 @@ describe("validateReverseShareInput", () => {
     expect(validateReverseShareInput({ name: "x", maxSizeMB: 2147483648 }, now).errorCode).toBe(
       ErrorCode.INVALID_REQUEST
     );
-    expect(validateReverseShareInput({ name: "x", maxUploads: 2147483647 }, now).errorCode).toBe(
-      undefined
-    );
+    expect(
+      validateReverseShareInput({ name: "x", maxUploads: 2147483647 }, now).errorCode
+    ).toBeUndefined();
   });
 
   it("normalizes optional fields", () => {
