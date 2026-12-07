@@ -233,6 +233,67 @@ async function saveProfileUpdate(
   return userUpdate;
 }
 
+type ProfileUser = { email: string | null; password: string | null; mustChangePassword: boolean };
+
+/**
+ * Validates the request body and builds the update. Returns an error response when a field is
+ * invalid or re-authentication fails.
+ */
+async function prepareProfileUpdate(
+  request: NextRequest,
+  user: ProfileUser,
+  data: Record<string, unknown>
+): Promise<
+  | NextResponse
+  | { updateData: ProfileUpdateData; credentialChange: boolean; needsEmailVerification: boolean }
+> {
+  const { name, email, currentPassword, newPassword, defaultTab, notifyOnAccess } = data as {
+    name?: unknown;
+    email?: string;
+    currentPassword?: string;
+    newPassword?: string;
+    defaultTab?: unknown;
+    notifyOnAccess?: unknown;
+  };
+  const updateData: ProfileUpdateData = {};
+
+  const profileError = applyNameAndTab(request, name, defaultTab, updateData);
+  if (profileError) return profileError;
+
+  if (notifyOnAccess !== undefined && typeof notifyOnAccess !== "boolean") {
+    return apiError(request, ErrorCode.INVALID_REQUEST);
+  }
+  if (typeof notifyOnAccess === "boolean") updateData.notifyOnAccess = notifyOnAccess;
+
+  // Password-based accounts must re-authenticate before changing email or password
+  const emailChanged = email !== undefined && email !== user.email;
+  const credentialChange = emailChanged || !!newPassword;
+  if (credentialChange) {
+    const reauthError = await reauthenticate(request, currentPassword, user.password);
+    if (reauthError) return reauthError;
+  }
+
+  let needsEmailVerification = false;
+  if (emailChanged) {
+    const emailResult = await applyEmailChange(request, email, !!user.password, updateData);
+    if (emailResult instanceof NextResponse) return emailResult;
+    needsEmailVerification = emailResult;
+  }
+
+  if (newPassword) {
+    const passwordError = await applyPasswordChange(
+      request,
+      newPassword,
+      user.password,
+      user.mustChangePassword,
+      updateData
+    );
+    if (passwordError) return passwordError;
+  }
+
+  return { updateData, credentialChange, needsEmailVerification };
+}
+
 export async function PATCH(request: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
@@ -242,8 +303,6 @@ export async function PATCH(request: NextRequest) {
     }
 
     const data = await request.json();
-    const { name, email, currentPassword, newPassword, defaultTab, notifyOnAccess } = data;
-
     const user = await prisma.user.findUnique({
       where: { id: session.user.id },
     });
@@ -252,46 +311,14 @@ export async function PATCH(request: NextRequest) {
       return apiError(request, ErrorCode.USER_NOT_FOUND);
     }
 
-    const updateData: ProfileUpdateData = {};
-
-    const profileError = applyNameAndTab(request, name, defaultTab, updateData);
-    if (profileError) return profileError;
-
-    if (notifyOnAccess !== undefined && typeof notifyOnAccess !== "boolean") {
-      return apiError(request, ErrorCode.INVALID_REQUEST);
-    }
-    if (typeof notifyOnAccess === "boolean") updateData.notifyOnAccess = notifyOnAccess;
-
-    // Password-based accounts must re-authenticate before changing email or password
-    const emailChanged = email !== undefined && email !== user.email;
-    if (emailChanged || newPassword) {
-      const reauthError = await reauthenticate(request, currentPassword, user.password);
-      if (reauthError) return reauthError;
-    }
-
-    let needsEmailVerification = false;
-
-    if (emailChanged) {
-      const emailResult = await applyEmailChange(request, email, !!user.password, updateData);
-      if (emailResult instanceof NextResponse) return emailResult;
-      needsEmailVerification = emailResult;
-    }
-
-    if (newPassword) {
-      const passwordError = await applyPasswordChange(
-        request,
-        newPassword,
-        user.password,
-        user.mustChangePassword,
-        updateData
-      );
-      if (passwordError) return passwordError;
-    }
+    const prepared = await prepareProfileUpdate(request, user, data);
+    if (prepared instanceof NextResponse) return prepared;
+    const { updateData, credentialChange, needsEmailVerification } = prepared;
 
     const updatedUser = await saveProfileUpdate(
       session.user.id,
       user.password,
-      emailChanged || !!newPassword,
+      credentialChange,
       updateData
     );
 
