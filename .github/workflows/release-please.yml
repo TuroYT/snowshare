@@ -1,0 +1,48 @@
+name: Release Please
+
+# Opens (and keeps up to date) a release PR from the Conventional Commits merged into canary.
+# Merging that PR bumps package.json / package-lock.json, updates CHANGELOG.md, tags the commit
+# and publishes the GitHub release, then the Docker image is built from that tag.
+
+on:
+  push:
+    branches: [canary]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: [self-hosted]
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          target-branch: canary
+
+  # A release created with GITHUB_TOKEN does not fire the `release: published` event,
+  # so the image build is called directly.
+  publish-docker:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    uses: ./.github/workflows/publish-docker-hub.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    permissions:
+      contents: read

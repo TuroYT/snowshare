@@ -25,6 +25,7 @@ export async function copyText(text: string): Promise<boolean> {
   const previouslyFocused = document.activeElement as HTMLElement | null;
   try {
     textarea.select();
+    // NOSONAR: deprecated, but the only way to copy on plain-HTTP (non-secure) contexts
     return document.execCommand("copy");
   } catch (error) {
     console.error("execCommand copy failed:", error);

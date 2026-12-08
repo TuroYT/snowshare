@@ -2,12 +2,19 @@
 
 export type ShareXKind = "files" | "links";
 
+/** Drops trailing slashes (a loop, not a regex: `/+$` backtracks quadratically). */
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end--;
+  return value.slice(0, end);
+}
+
 export function buildShareXConfig(
   origin: string,
   token: string,
   kind: ShareXKind
 ): Record<string, unknown> {
-  const base = origin.replace(/\/+$/, "");
+  const base = stripTrailingSlashes(origin);
   const host = new URL(base).host;
   const common = {
     Version: "15.0.0",
