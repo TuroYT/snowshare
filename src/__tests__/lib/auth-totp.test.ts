@@ -29,7 +29,8 @@ async function getAuthorize(): Promise<Authorize> {
 }
 
 const SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
-const req = { headers: { "x-forwarded-for": "10.0.0.1" } };
+// Header set by server.js: the resolved IP does not depend on TRUSTED_PROXY_COUNT
+const req = { headers: { "x-snowshare-client-ip": "10.0.0.1" } };
 
 describe("credentials authorize with TOTP", () => {
   let authorize: Authorize;
