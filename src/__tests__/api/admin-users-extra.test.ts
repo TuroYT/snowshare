@@ -6,9 +6,9 @@ jest.mock("next-auth", () => ({ getServerSession: jest.fn() }));
 jest.mock("@/lib/auth", () => ({ authOptions: {} }));
 jest.mock("@/lib/prisma", () => ({
   prisma: {
+    $queryRaw: jest.fn(),
     user: {
       findUnique: jest.fn(),
-      findFirst: jest.fn(),
       findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
@@ -31,6 +31,7 @@ import { NextRequest } from "next/server";
 
 const mockSession = getServerSession as jest.Mock;
 const user = prisma.user as unknown as Record<string, jest.Mock>;
+const mockQueryRaw = prisma.$queryRaw as jest.Mock;
 
 function req(method: string, body?: object, query = "") {
   return new NextRequest(`http://localhost/api/admin/users${query}`, {
@@ -54,6 +55,7 @@ describe("admin users route (extra branches)", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     mockSession.mockResolvedValue({ user: { id: "admin" } });
     user.findUnique.mockResolvedValue({ id: "admin", isAdmin: true });
+    mockQueryRaw.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -206,7 +208,7 @@ describe("admin users route (extra branches)", () => {
     });
 
     it("rejects an existing email", async () => {
-      user.findFirst.mockResolvedValueOnce({ id: "other" });
+      mockQueryRaw.mockResolvedValueOnce([{ id: "other" }]);
       const res = await POST(req("POST", { email: "a@b.co", password: "password123" }));
       expect(res.status).toBe(400);
     });
@@ -247,6 +249,7 @@ describe("admin users route: e-mail case", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     mockSession.mockResolvedValue({ user: { id: "admin" } });
     user.findUnique.mockResolvedValue({ id: "admin", isAdmin: true });
+    mockQueryRaw.mockResolvedValue([]);
     user.create.mockResolvedValue({ id: "n1" });
   });
 
@@ -257,13 +260,10 @@ describe("admin users route: e-mail case", () => {
   });
 
   it("rejects an address that exists in another case", async () => {
-    user.findFirst.mockResolvedValueOnce({ id: "legacy" });
+    mockQueryRaw.mockResolvedValueOnce([{ id: "legacy" }]);
     const res = await POST(req("POST", { email: "New@B.Co", password: "password123" }));
     expect(res.status).toBe(400);
-    expect(user.findFirst.mock.calls[0][0].where.email).toEqual({
-      equals: "new@b.co",
-      mode: "insensitive",
-    });
+    expect(mockQueryRaw.mock.calls[0].slice(1)).toEqual(["new@b.co"]);
     expect(user.create).not.toHaveBeenCalled();
   });
 });

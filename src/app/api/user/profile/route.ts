@@ -3,7 +3,7 @@ import { getSettingsCached } from "@/lib/settings";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { normalizeEmail, emailEquals } from "@/lib/normalize-email";
+import { normalizeEmail, isEmailTaken } from "@/lib/normalize-email";
 import { hashPassword, verifyPassword } from "@/lib/security";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 import {
@@ -91,12 +91,7 @@ async function applyEmailChange(
   }
 
   // Another account in any case; the user's own row may differ from the new address by case only
-  const existingUser = await prisma.user.findFirst({
-    where: { email: emailEquals(email), id: { not: userId } },
-    select: { id: true },
-  });
-
-  if (existingUser) {
+  if (await isEmailTaken(email, userId)) {
     return apiError(request, ErrorCode.USER_ALREADY_EXISTS);
   }
 

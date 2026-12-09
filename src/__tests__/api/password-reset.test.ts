@@ -9,13 +9,14 @@
 
 jest.mock("@/lib/prisma", () => {
   const prisma: Record<string, unknown> = {
-    user: { findFirst: jest.fn(), updateMany: jest.fn() },
+    user: { findUnique: jest.fn(), updateMany: jest.fn() },
     verificationToken: {
       findUnique: jest.fn(),
       deleteMany: jest.fn(),
       create: jest.fn(),
     },
   };
+  prisma.$queryRaw = jest.fn();
   prisma.$transaction = jest.fn((arg: unknown) =>
     typeof arg === "function" ? (arg as (tx: unknown) => unknown)(prisma) : Promise.all(arg as [])
   );
@@ -45,7 +46,8 @@ import { hashPassword } from "@/lib/security";
 import { hashResetToken } from "@/lib/password-reset";
 import { __resetAllRateLimits } from "@/lib/rate-limit";
 
-const mockUserFindUnique = prisma.user.findFirst as jest.Mock;
+const mockUserFindUnique = prisma.user.findUnique as jest.Mock;
+const mockQueryRaw = prisma.$queryRaw as jest.Mock;
 const mockUserUpdateMany = prisma.user.updateMany as jest.Mock;
 const mockTokenFind = prisma.verificationToken.findUnique as jest.Mock;
 const mockTokenDeleteMany = prisma.verificationToken.deleteMany as jest.Mock;
@@ -73,6 +75,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 beforeEach(() => {
   jest.clearAllMocks();
   __resetAllRateLimits();
+  mockQueryRaw.mockResolvedValue([]);
   mockSettings.mockResolvedValue(smtpOn);
   mockTokenDeleteMany.mockResolvedValue({ count: 1 });
   mockTokenCreate.mockResolvedValue({});
@@ -420,16 +423,45 @@ describe("POST /api/auth/forgot-password: hourly ceiling per address", () => {
 });
 
 describe("POST /api/auth/forgot-password: e-mail case", () => {
-  it("finds an account whatever the case of the typed address", async () => {
-    mockUserFindUnique.mockResolvedValueOnce({ id: "u1", email: "Legacy@B.co", password: "hash" });
+  it("prefers the account whose address matches exactly over another case variant", async () => {
+    mockUserFindUnique.mockResolvedValueOnce({ id: "exact", email: "dup@b.co", password: "hash" });
+    const res = await forgotPassword(forgot({ email: "dup@b.co" }));
+    await flush();
+
+    expect(res.status).toBe(200);
+    expect(mockQueryRaw).not.toHaveBeenCalled();
+    expect(mockTokenCreate.mock.calls[0][0].data.identifier).toBe("password-reset:exact");
+  });
+
+  it("tries the normalized address, then the typed one, then a lower() match", async () => {
+    mockQueryRaw.mockResolvedValueOnce([{ id: "u1" }]);
+    mockUserFindUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: "u1", email: "Legacy@B.co", password: "hash" });
     const res = await forgotPassword(forgot({ email: "  LEGACY@b.CO " }));
     await flush();
 
     expect(res.status).toBe(200);
-    expect(mockUserFindUnique.mock.calls[0][0].where.email).toEqual({
-      equals: "legacy@b.co",
-      mode: "insensitive",
-    });
+    expect(mockUserFindUnique.mock.calls.map((c) => c[0].where)).toEqual([
+      { email: "legacy@b.co" },
+      { email: "LEGACY@b.CO" },
+      { id: "u1" },
+    ]);
     expect(mockSend).toHaveBeenCalledWith("Legacy@B.co", expect.any(String));
+  });
+
+  it("answers like an unknown address when two accounts differ only by case", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    mockQueryRaw.mockResolvedValueOnce([{ id: "a" }, { id: "b" }]);
+    mockUserFindUnique.mockResolvedValue(null);
+    const res = await forgotPassword(forgot({ email: "dup@b.co" }));
+    await flush();
+
+    expect(res.status).toBe(200);
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).not.toMatch(/dup@b\.co/i);
+    warn.mockRestore();
   });
 });

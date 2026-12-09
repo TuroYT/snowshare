@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { normalizeEmail, emailEquals } from "@/lib/normalize-email";
+import { normalizeEmail, findUserByEmail } from "@/lib/normalize-email";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 
 export async function GET(request: NextRequest) {
@@ -40,11 +40,9 @@ export async function GET(request: NextRequest) {
       return apiError(request, ErrorCode.TOKEN_EXPIRED);
     }
 
-    const user = await prisma.user.findFirst({
-      where: { email: emailEquals(email) },
-      select: { id: true },
-    });
-    if (!user) {
+    const user = await findUserByEmail(rawEmail, { select: { id: true, email: true } });
+    // The token vouches for one address: never verify an account holding another one
+    if (!user || user.email.toLowerCase() !== email) {
       return apiError(request, ErrorCode.USER_NOT_FOUND);
     }
 

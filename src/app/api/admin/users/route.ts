@@ -1,7 +1,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { normalizeEmail, emailEquals } from "@/lib/normalize-email";
+import { normalizeEmail, isEmailTaken } from "@/lib/normalize-email";
 import { NextRequest, NextResponse } from "next/server";
 import {
   isValidEmail,
@@ -263,11 +263,7 @@ export async function POST(request: NextRequest) {
     if (validationError) return validationError;
     const ssoAutoLinkBool = ssoAutoLink === true;
 
-    const existingUser = await prisma.user.findFirst({
-      where: { email: emailEquals(email) },
-      select: { id: true },
-    });
-    if (existingUser) {
+    if (await isEmailTaken(email)) {
       return apiError(request, ErrorCode.USER_ALREADY_EXISTS);
     }
 

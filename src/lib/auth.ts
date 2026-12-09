@@ -11,7 +11,7 @@ import bcrypt from "bcryptjs";
 import { Provider } from "next-auth/providers/index";
 import { providerMap } from "@/lib/providers";
 import { isProviderEmailVerified } from "@/lib/oauth-email";
-import { normalizeEmail, emailEquals } from "@/lib/normalize-email";
+import { normalizeEmail, findUserByEmail } from "@/lib/normalize-email";
 import { cookies } from "next/headers";
 import { getClientIpFromHeaders } from "@/lib/getClientIp";
 import { getRetryAfter, recordRateLimitHit, resetRateLimit } from "@/lib/rate-limit";
@@ -300,7 +300,7 @@ function createAdapter(): Adapter {
     createUser: (data: Omit<AdapterUser, "id">) =>
       base.createUser!({ ...data, email: normalizeEmail(data.email) }),
     getUserByEmail: async (email) => {
-      const user = await prisma.user.findFirst({ where: { email: emailEquals(email) } });
+      const user = await findUserByEmail(email);
       return user as Awaited<ReturnType<NonNullable<Adapter["getUserByEmail"]>>>;
     },
   };
@@ -354,10 +354,7 @@ export async function getDynamicProviders() {
             throw new Error("TooManyAttempts");
           }
 
-          const user = await prisma.user.findFirst({
-            where: {
-              email: emailEquals(loginEmail),
-            },
+          const user = await findUserByEmail(credentials.email, {
             select: {
               id: true,
               email: true,
@@ -514,10 +511,7 @@ export async function getAuthOptions(): Promise<NextAuthOptions> {
 
         const settings = await getSettingsCached();
 
-        const existingUser = await prisma.user.findFirst({
-          where: { email: emailEquals(user.email) },
-          include: { accounts: true },
-        });
+        const existingUser = await findUserByEmail(user.email, { include: { accounts: true } });
 
         if (existingUser) {
           return handleExistingUserSignIn(existingUser, account, settings, profile, user.email);

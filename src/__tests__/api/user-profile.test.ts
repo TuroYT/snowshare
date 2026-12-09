@@ -10,9 +10,9 @@ jest.mock("@/lib/prisma", () => ({
   prisma: {
     user: {
       findUnique: jest.fn(),
-      findFirst: jest.fn(),
       update: jest.fn(),
     },
+    $queryRaw: jest.fn(),
     verificationToken: {
       create: jest.fn(),
       deleteMany: jest.fn(),
@@ -57,7 +57,7 @@ import { sendVerificationEmail } from "@/lib/email";
 import { NextRequest } from "next/server";
 
 const mockFindUnique = prisma.user.findUnique as jest.Mock;
-const mockFindFirst = prisma.user.findFirst as jest.Mock;
+const mockQueryRaw = prisma.$queryRaw as jest.Mock;
 const mockUpdate = prisma.user.update as jest.Mock;
 const mockTokenCreate = prisma.verificationToken.create as jest.Mock;
 const mockTokenDeleteMany = prisma.verificationToken.deleteMany as jest.Mock;
@@ -96,6 +96,7 @@ describe("/api/user/profile", () => {
     jest.resetAllMocks();
     consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
     mockGetSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockQueryRaw.mockResolvedValue([]);
     mockFindUnique.mockResolvedValue(passwordUser);
     mockUpdate.mockResolvedValue(updatedUser);
     mockTokenDeleteMany.mockResolvedValue({ count: 0 });
@@ -226,7 +227,7 @@ describe("/api/user/profile", () => {
 
       it("rejects an email already in use", async () => {
         mockFindUnique.mockResolvedValueOnce(passwordUser);
-        mockFindFirst.mockResolvedValueOnce({ id: "other-user" });
+        mockQueryRaw.mockResolvedValueOnce([{ id: "other-user" }]);
         const res = await PATCH(makeRequest({ email: "taken@example.com", currentPassword: "pw" }));
         expect(res.status).toBe(400);
         expect((await res.json()).code).toBe("USER_ALREADY_EXISTS");
@@ -443,6 +444,7 @@ describe("/api/user/profile: e-mail case", () => {
     jest.resetAllMocks();
     jest.spyOn(console, "error").mockImplementation(() => undefined);
     mockGetSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockQueryRaw.mockResolvedValue([]);
     mockFindUnique.mockResolvedValue(passwordUser);
     mockUpdate.mockResolvedValue(updatedUser);
     mockVerifyPassword.mockResolvedValue(true);
@@ -460,13 +462,10 @@ describe("/api/user/profile: e-mail case", () => {
   });
 
   it("rejects an address held by another account in another case", async () => {
-    mockFindFirst.mockResolvedValueOnce({ id: "other-user" });
+    mockQueryRaw.mockResolvedValueOnce([{ id: "other-user" }]);
     const res = await PATCH(makeRequest({ email: "Taken@Example.com", currentPassword: "pw" }));
     expect((await res.json()).code).toBe("USER_ALREADY_EXISTS");
-    expect(mockFindFirst.mock.calls[0][0].where).toEqual({
-      email: { equals: "taken@example.com", mode: "insensitive" },
-      id: { not: "user-1" },
-    });
+    expect(mockQueryRaw.mock.calls[0].slice(1)).toEqual(["taken@example.com"]);
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 

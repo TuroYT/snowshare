@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { normalizeEmail, emailEquals } from "@/lib/normalize-email";
+import { normalizeEmail, findUserByEmail } from "@/lib/normalize-email";
 import { isValidEmail } from "@/lib/constants";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 import { sendResetLinkEmail } from "@/lib/email";
@@ -39,7 +38,8 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => null);
-    const email = typeof body?.email === "string" ? normalizeEmail(body.email) : "";
+    const typedEmail = typeof body?.email === "string" ? body.email.trim() : "";
+    const email = normalizeEmail(typedEmail);
     if (!email) {
       return apiError(request, ErrorCode.EMAIL_REQUIRED);
     }
@@ -67,8 +67,7 @@ export async function POST(request: NextRequest) {
 
     // Passwordless (SSO-only) accounts have nothing to reset: giving them a password here
     // would change how they can sign in (and drop them from verified-email SSO auto-links).
-    const user = await prisma.user.findFirst({
-      where: { email: emailEquals(email) },
+    const user = await findUserByEmail(typedEmail, {
       select: { id: true, email: true, password: true },
     });
     if (user?.password) {

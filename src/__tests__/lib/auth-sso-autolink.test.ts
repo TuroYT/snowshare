@@ -4,19 +4,21 @@
 
 type MockPrisma = {
   settings: { findFirst: jest.Mock };
-  user: { findUnique: jest.Mock; findFirst: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
+  user: { findUnique: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
   account: { create: jest.Mock; findFirst: jest.Mock };
   verificationToken: { findFirst: jest.Mock; delete: jest.Mock };
   oAuthProvider: { findMany: jest.Mock; findUnique: jest.Mock };
   $transaction: jest.Mock;
+  $queryRaw: jest.Mock;
 };
 
 const mockPrisma: MockPrisma = {
   settings: { findFirst: jest.fn() },
-  user: { findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+  user: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   account: { create: jest.fn(), findFirst: jest.fn() },
   verificationToken: { findFirst: jest.fn(), delete: jest.fn() },
   oAuthProvider: { findMany: jest.fn(), findUnique: jest.fn() },
+  $queryRaw: jest.fn().mockResolvedValue([]),
   $transaction: jest.fn((fn: (tx: MockPrisma) => Promise<unknown>) => fn(mockPrisma)),
 };
 
@@ -51,32 +53,61 @@ const mockAccount = {
 };
 
 describe("SSO e-mail case", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    (prisma.settings.findFirst as jest.Mock).mockResolvedValue({ allowSignin: true });
-    (prisma.oAuthProvider.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.oAuthProvider.findUnique as jest.Mock).mockResolvedValue({ tenantId: "common" });
-  });
-
-  it("looks up the signing-in user case-insensitively", async () => {
-    (prisma.user.findFirst as jest.Mock).mockResolvedValue({
-      id: "u1",
-      email: "user@example.com",
-      accounts: [{ provider: "azure-ad", providerAccountId: "aad-123" }],
-    });
+  const signInWith = async (email: string) => {
     const options = await getAuthOptions();
-    const result = await options.callbacks!.signIn!({
-      user: { ...mockUser, email: "User@Example.COM" },
+    return options.callbacks!.signIn!({
+      user: { ...mockUser, email },
       account: mockAccount,
       profile: undefined,
       email: undefined,
       credentials: undefined,
     });
+  };
+  const linked = {
+    id: "u1",
+    email: "user@example.com",
+    accounts: [{ provider: "azure-ad", providerAccountId: "aad-123" }],
+  };
 
-    expect(result).toBe(true);
-    expect((prisma.user.findFirst as jest.Mock).mock.calls[0][0].where).toEqual({
-      email: { equals: "user@example.com", mode: "insensitive" },
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (prisma.settings.findFirst as jest.Mock).mockResolvedValue({ allowSignin: true });
+    (prisma.oAuthProvider.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.oAuthProvider.findUnique as jest.Mock).mockResolvedValue({ tenantId: "common" });
+    (prisma.user.findUnique as jest.Mock).mockReset().mockResolvedValue(null);
+    (prisma.$queryRaw as jest.Mock).mockReset().mockResolvedValue([]);
+  });
+
+  it("matches the normalized address exactly first", async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce(linked);
+    expect(await signInWith("User@Example.COM")).toBe(true);
+    expect((prisma.user.findUnique as jest.Mock).mock.calls[0][0].where).toEqual({
+      email: "user@example.com",
     });
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("falls back to a single lower() match for a legacy mixed-case row", async () => {
+    (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([{ id: "u1" }]);
+    (prisma.user.findUnique as jest.Mock)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...linked, email: "User@Example.com" });
+    expect(await signInWith("USER@example.com")).toBe(true);
+    expect((prisma.user.findUnique as jest.Mock).mock.calls[2][0].where).toEqual({ id: "u1" });
+  });
+
+  it("never matches an address with wildcard characters", async () => {
+    await signInWith("%@example.com");
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+
+    // "_" is a legal address character: bound as a value, matched by equality only
+    await signInWith("_ser@example.com");
+    expect((prisma.user.findUnique as jest.Mock).mock.calls[0][0].where).toEqual({
+      email: "_ser@example.com",
+    });
+    expect((prisma.$queryRaw as jest.Mock).mock.calls[0].slice(1)).toEqual(["_ser@example.com"]);
   });
 
   it("creates new SSO users with a lowercase address", async () => {
@@ -94,14 +125,17 @@ describe("SSO e-mail case", () => {
     expect(data.email).toBe("new@example.com");
   });
 
-  it("finds an existing user by address in any case through the adapter", async () => {
-    (prisma.user.findFirst as jest.Mock).mockResolvedValue({ id: "u1", email: "Legacy@x.com" });
+  it("finds an existing user through the adapter by exact lowercase match", async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce({
+      id: "u1",
+      email: "legacy@x.com",
+    });
     const options = await getAuthOptions();
-    const found = await options.adapter!.getUserByEmail!("legacy@X.com");
+    const found = await options.adapter!.getUserByEmail!("Legacy@X.com");
 
     expect(found).toMatchObject({ id: "u1" });
-    expect((prisma.user.findFirst as jest.Mock).mock.calls[0][0].where).toEqual({
-      email: { equals: "legacy@x.com", mode: "insensitive" },
+    expect((prisma.user.findUnique as jest.Mock).mock.calls[0][0].where).toEqual({
+      email: "legacy@x.com",
     });
   });
 });
@@ -112,7 +146,7 @@ describe("signIn callback - SSO auto-link", () => {
     (prisma.settings.findFirst as jest.Mock).mockResolvedValue({
       allowSignin: true,
     });
-    (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
     (prisma.account.create as jest.Mock).mockResolvedValue({});
     (prisma.account.findFirst as jest.Mock).mockResolvedValue(null);
     (prisma.user.update as jest.Mock).mockResolvedValue({});
@@ -122,7 +156,7 @@ describe("signIn callback - SSO auto-link", () => {
   });
 
   it("auto-links account and resets flag when ssoAutoLink is true", async () => {
-    (prisma.user.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({
       id: "u1",
       email: "user@example.com",
       ssoAutoLink: true,
@@ -156,7 +190,7 @@ describe("signIn callback - SSO auto-link", () => {
     (prisma.settings.findFirst as jest.Mock).mockResolvedValue({
       allowSignin: false,
     });
-    (prisma.user.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({
       id: "u1",
       email: "user@example.com",
       ssoAutoLink: true,
@@ -178,7 +212,7 @@ describe("signIn callback - SSO auto-link", () => {
   });
 
   it("blocks SSO login when user exists, no ssoAutoLink, and no link token", async () => {
-    (prisma.user.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({
       id: "u1",
       email: "user@example.com",
       ssoAutoLink: false,
@@ -200,7 +234,7 @@ describe("signIn callback - SSO auto-link", () => {
   });
 
   it("allows SSO login when account already linked regardless of ssoAutoLink", async () => {
-    (prisma.user.findFirst as jest.Mock).mockResolvedValue({
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({
       id: "u1",
       email: "user@example.com",
       ssoAutoLink: false,
@@ -222,17 +256,18 @@ describe("signIn callback - SSO auto-link", () => {
   });
 
   it("handles race condition: P2002 unique constraint, account already linked — allows sign-in and resets flag", async () => {
-    (prisma.user.findFirst as jest.Mock).mockResolvedValueOnce({
-      // Initial lookup: user has ssoAutoLink=true, no linked account yet
-      id: "u1",
-      email: "user@example.com",
-      ssoAutoLink: true,
-      accounts: [],
-    });
-    (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce({
-      // Re-check after P2002: flag still set (concurrent request hasn't reset it)
-      ssoAutoLink: true,
-    });
+    (prisma.user.findUnique as jest.Mock)
+      .mockResolvedValueOnce({
+        // Initial lookup: user has ssoAutoLink=true, no linked account yet
+        id: "u1",
+        email: "user@example.com",
+        ssoAutoLink: true,
+        accounts: [],
+      })
+      .mockResolvedValueOnce({
+        // Re-check after P2002: flag still set (concurrent request hasn't reset it)
+        ssoAutoLink: true,
+      });
     // Concurrent request already created the account link
     (prisma.account.findFirst as jest.Mock).mockResolvedValue({
       provider: "azure-ad",
@@ -263,7 +298,7 @@ describe("signIn callback - SSO auto-link", () => {
   });
 
   it("handles race condition: P2002 unique constraint, account not linked — returns false", async () => {
-    (prisma.user.findFirst as jest.Mock).mockResolvedValueOnce({
+    (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce({
       id: "u1",
       email: "user@example.com",
       ssoAutoLink: true,
@@ -311,7 +346,7 @@ describe("signIn callback - SSO auto-link", () => {
 
     beforeEach(() => {
       // Passwordless account whose email was proven (verification link or a vouching provider)
-      (prisma.user.findFirst as jest.Mock).mockResolvedValue({
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: "u1",
         email: "user@example.com",
         password: null,
@@ -354,7 +389,7 @@ describe("signIn callback - SSO auto-link", () => {
     });
 
     it("does not auto-link to an account that has a password (pre-account takeover)", async () => {
-      (prisma.user.findFirst as jest.Mock).mockResolvedValue({
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: "u1",
         email: "user@example.com",
         password: "$2a$12$hash",
@@ -373,7 +408,7 @@ describe("signIn callback - SSO auto-link", () => {
     });
 
     it("does not auto-link to a passwordless account whose email was never proven", async () => {
-      (prisma.user.findFirst as jest.Mock).mockResolvedValue({
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: "u1",
         email: "user@example.com",
         password: null,
@@ -451,7 +486,7 @@ describe("signIn callback - SSO auto-link", () => {
     const linkToken = { identifier: "account-link:user@example.com:azure-ad", token: "tok-1" };
 
     beforeEach(() => {
-      (prisma.user.findFirst as jest.Mock).mockResolvedValue({
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: "u1",
         email: "user@example.com",
         ssoAutoLink: false,

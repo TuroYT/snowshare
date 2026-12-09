@@ -10,9 +10,9 @@ jest.mock("@/lib/prisma", () => {
   const prisma: Record<string, unknown> = {
     user: {
       count: jest.fn(),
-      findFirst: jest.fn(),
       create: jest.fn(),
     },
+    $queryRaw: jest.fn(),
     settings: {
       findFirst: jest.fn(),
     },
@@ -55,7 +55,7 @@ import { NextRequest } from "next/server";
 import { __resetAllRateLimits } from "@/lib/rate-limit";
 
 const mockUserCount = prisma.user.count as jest.Mock;
-const mockUserFindUnique = prisma.user.findFirst as jest.Mock;
+const mockUserFindUnique = prisma.$queryRaw as jest.Mock;
 const mockUserCreate = prisma.user.create as jest.Mock;
 const mockSettingsFindFirst = prisma.settings.findFirst as jest.Mock;
 const mockVerificationTokenCreate = prisma.verificationToken.create as jest.Mock;
@@ -87,7 +87,7 @@ describe("POST /api/auth/register", () => {
     jest.clearAllMocks();
     mockUserCount.mockResolvedValue(0);
     mockSettingsFindFirst.mockResolvedValue(baseSettings);
-    mockUserFindUnique.mockResolvedValue(null);
+    mockUserFindUnique.mockResolvedValue([]);
     mockUserCreate.mockResolvedValue({
       id: "user-1",
       email: "user@example.com",
@@ -239,7 +239,7 @@ describe("POST /api/auth/register", () => {
     });
 
     it("should reject registration for an already existing email", async () => {
-      mockUserFindUnique.mockResolvedValue({ id: "existing-user", email: "user@example.com" });
+      mockUserFindUnique.mockResolvedValue([{ id: "existing-user" }]);
 
       const req = makeRequest({ email: "user@example.com", password: "password123" });
       const response = await POST(req);
@@ -477,7 +477,7 @@ describe("POST /api/auth/register — rate limiting", () => {
     __resetAllRateLimits();
     mockUserCount.mockResolvedValue(1);
     mockSettingsFindFirst.mockResolvedValue(baseSettings);
-    mockUserFindUnique.mockResolvedValue(null);
+    mockUserFindUnique.mockResolvedValue([]);
     mockUserCreate.mockResolvedValue({ id: "u", email: "a@example.com" });
   });
 
@@ -499,7 +499,7 @@ describe("POST /api/auth/register: e-mail case", () => {
     jest.clearAllMocks();
     mockUserCount.mockResolvedValue(1);
     mockSettingsFindFirst.mockResolvedValue(baseSettings);
-    mockUserFindUnique.mockResolvedValue(null);
+    mockUserFindUnique.mockResolvedValue([]);
     mockUserCreate.mockResolvedValue({ id: "user-9", email: "mixed@example.com", isAdmin: false });
   });
 
@@ -513,14 +513,13 @@ describe("POST /api/auth/register: e-mail case", () => {
 
   it("looks for an existing account in any case", async () => {
     await POST(makeRequest({ email: "Mixed@Example.com", password: "password123" }));
-    expect(mockUserFindUnique.mock.calls[0][0].where.email).toEqual({
-      equals: "mixed@example.com",
-      mode: "insensitive",
-    });
+    const [strings, ...values] = mockUserFindUnique.mock.calls[0];
+    expect((strings as string[]).join("?")).toContain("lower(email) = ?");
+    expect(values).toEqual(["mixed@example.com"]);
   });
 
   it("rejects an address that exists in another case", async () => {
-    mockUserFindUnique.mockResolvedValueOnce({ id: "legacy" });
+    mockUserFindUnique.mockResolvedValueOnce([{ id: "legacy" }]);
     const response = await POST(
       makeRequest({ email: "alice@example.com", password: "password123" })
     );
