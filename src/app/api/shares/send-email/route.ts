@@ -95,11 +95,18 @@ export async function POST(request: NextRequest) {
   const shareUrl = `${baseUrl}/${prefix}/${slug}`;
 
   // The hits stay reserved when sending fails: mails may already have left before the error
+  let sent: boolean;
   try {
-    await sendShareEmail(shareUrl, slug, recipients);
+    sent = await sendShareEmail(shareUrl, slug, recipients);
   } catch (error) {
     console.error("send-email: failed to send share email:", error);
     return apiError(request, ErrorCode.EMAIL_SEND_FAILED);
+  }
+
+  // false means SMTP is not configured: nothing was sent, so the quota is given back
+  if (!sent) {
+    releaseHits();
+    return apiError(request, ErrorCode.EMAIL_NOT_CONFIGURED);
   }
 
   return NextResponse.json({

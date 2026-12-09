@@ -185,6 +185,14 @@ describe("POST /api/shares/send-email", () => {
       expect(getRemainingEvents("sendEmail", "user-1")).toBe(30);
     });
 
+    it("answers 503 and gives the quota back when SMTP is not configured", async () => {
+      mockSendShareEmail.mockResolvedValue(false);
+      const res = await POST(makeRequest({ slug: "abc123", recipients: recipients(3, "a") }));
+      expect(res.status).toBe(503);
+      expect((await res.json()).code).toBe("EMAIL_NOT_CONFIGURED");
+      expect(getRemainingEvents("sendEmail", "user-1")).toBe(30);
+    });
+
     it("keeps the hits when sending fails, since some mails may already have left", async () => {
       mockSendShareEmail.mockRejectedValue(new Error("smtp down"));
       const res = await POST(makeRequest({ slug: "abc123", recipients: recipients(3, "a") }));
