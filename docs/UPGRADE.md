@@ -149,6 +149,26 @@ Changes that can affect an existing instance. The full changelog is on the [rele
 
 ### Startup secret and proxy defaults
 
+#### Rotating NEXTAUTH_SECRET
+
+If you still run with the old default secret (`changeme-in-prod`), rotate it instead of just replacing it: 2FA secrets, OAuth client secrets and the encrypted settings (SMTP password, S3 secret key, CAPTCHA secret, webhook secret) are encrypted with it, and would become unreadable (2FA users locked out, SSO broken).
+
+1. Stop the app and back up the database.
+2. Generate the new secret: `openssl rand -base64 32`.
+3. Check first: `OLD_NEXTAUTH_SECRET=changeme-in-prod NEXTAUTH_SECRET=<new> npm run secret:rotate -- --dry-run` (prints counts only).
+4. Run it for real: `OLD_NEXTAUTH_SECRET=changeme-in-prod NEXTAUTH_SECRET=<new> npm run secret:rotate`. With Docker: `docker compose run --rm -e OLD_NEXTAUTH_SECRET=... app npx tsx scripts/rotate-nextauth-secret.ts`.
+5. Start the app with the new `NEXTAUTH_SECRET`.
+
+Everything is written in one transaction. If a value that looks encrypted cannot be decrypted with the old secret (usually a wrong `OLD_NEXTAUTH_SECRET`), nothing is written; `--skip-undecryptable` rotates the others and leaves those as they are. Values stored as plaintext are left untouched and reported.
+
+What cannot be migrated:
+
+- Sessions: everyone has to log in again.
+- API keys: they are stored as HMAC hashes, so they cannot be re-keyed. Users must create new ones.
+- Pending password reset links and download tokens stop working.
+
+#### Defaults
+
 - SnowShare refuses to start when `NEXTAUTH_SECRET` is missing, shorter than 32 characters, or a known placeholder (`changeme-in-prod`, `your-secret-key-here`...). Generate one with `openssl rand -base64 32`. Changing the secret logs everyone out and invalidates API keys, so existing instances with a strong secret are not affected.
 - `docker-compose.yml` no longer ships a default secret: `NEXTAUTH_SECRET` must come from your environment or a `.env` file next to it.
 - `TRUSTED_PROXY_COUNT` now defaults to `0`: forwarding headers are ignored and the socket address is used. **If SnowShare runs behind a reverse proxy, set `TRUSTED_PROXY_COUNT=1` (or the number of proxies)**, otherwise every visitor shares the proxy's IP for quotas and rate limiting. When `X-Forwarded-For` has fewer entries than `TRUSTED_PROXY_COUNT`, the header is ignored (`X-Real-IP` or the socket address is used) instead of trusting a client-supplied value.
