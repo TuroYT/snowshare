@@ -97,6 +97,32 @@ describe("POST /api/user/totp — setup", () => {
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
+  it("counts concurrent wrong attempts before verifying: at most the limit reach bcrypt", async () => {
+    const { verifyPassword } = jest.requireMock("@/lib/security");
+    verifyPassword.mockClear();
+    verifyPassword.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(false), 20))
+    );
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => post({ action: "setup", password: "bad" }))
+    );
+    expect(verifyPassword).toHaveBeenCalledTimes(RATE_LIMITS.totpVerify.limit);
+    expect(results.filter((r) => r.status === 429)).toHaveLength(20 - RATE_LIMITS.totpVerify.limit);
+    verifyPassword.mockImplementation((p: string, h: string) =>
+      Promise.resolve(h === `hashed:${p}`)
+    );
+  });
+
+  it("a correct password resets the counter", async () => {
+    for (let i = 0; i < RATE_LIMITS.totpVerify.limit - 1; i++) {
+      await post({ action: "setup", password: "bad" });
+    }
+    expect((await post({ action: "setup", password: "secret123" })).status).toBe(200);
+    for (let i = 0; i < RATE_LIMITS.totpVerify.limit; i++) {
+      expect((await post({ action: "setup", password: "bad" })).status).toBe(400);
+    }
+  });
+
   it("still allows the attempt just below the limit", async () => {
     for (let i = 0; i < RATE_LIMITS.totpVerify.limit - 1; i++) {
       await post({ action: "setup", password: "bad" });

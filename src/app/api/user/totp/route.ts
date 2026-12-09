@@ -15,6 +15,7 @@ import { verifyPassword } from "@/lib/security";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 import { getSettingsCached } from "@/lib/settings";
 import {
+  consumeRateLimit,
   getRetryAfter,
   rateLimitResponse,
   recordRateLimitHit,
@@ -39,10 +40,11 @@ async function checkPassword(
     return apiError(request, ErrorCode.CURRENT_PASSWORD_REQUIRED);
   }
   const key = `password:${userId}`;
-  const retryAfter = getRetryAfter("totpVerify", key);
+  // The attempt is counted before the slow bcrypt check: parallel requests cannot all slip past
+  // the limit while earlier ones are still being verified
+  const retryAfter = consumeRateLimit("totpVerify", key);
   if (retryAfter > 0) return rateLimitResponse(request, retryAfter);
   if (!(await verifyPassword(password, hash))) {
-    recordRateLimitHit("totpVerify", key);
     return apiError(request, ErrorCode.INCORRECT_CURRENT_PASSWORD);
   }
   resetRateLimit("totpVerify", key);
