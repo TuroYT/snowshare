@@ -13,6 +13,7 @@ export default function TwoFactorSection() {
   const { data, refetch } = useFetch<{ enabled: boolean; available: boolean }>("/api/user/totp");
   const [setup, setSetup] = useState<{ secret: string; otpauthUrl: string } | null>(null);
   const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -43,11 +44,30 @@ export default function TwoFactorSection() {
   };
 
   const confirm = async (action: "enable" | "disable") => {
-    if (await post({ action, code })) {
+    if (await post(action === "enable" ? { action, code, password } : { action, code })) {
       setSetup(null);
       setCode("");
+      setPassword("");
       refetch();
     }
+  };
+
+  const passwordInput = (
+    <div className="w-full max-w-xs">
+      <Input
+        type="password"
+        autoComplete="current-password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        placeholder={t("totp.password_label", "Current password")}
+        aria-label={t("totp.password_label", "Current password")}
+      />
+    </div>
+  );
+
+  const startSetup = async () => {
+    const result = await post({ action: "setup", password });
+    if (result) setSetup(result);
   };
 
   const codeInput = (
@@ -85,9 +105,12 @@ export default function TwoFactorSection() {
       </div>
 
       {!data.enabled && !setup && (
-        <Button onClick={async () => setSetup(await post({ action: "setup" }))} disabled={busy}>
-          {t("totp.setup", "Set up")}
-        </Button>
+        <div className="flex flex-wrap gap-2 items-center">
+          {passwordInput}
+          <Button onClick={startSetup} disabled={busy || !password}>
+            {t("totp.setup", "Set up")}
+          </Button>
+        </div>
       )}
 
       {!data.enabled && setup && (
