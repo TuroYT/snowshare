@@ -94,6 +94,8 @@ export async function POST(request: NextRequest) {
         data: { emailVerified: new Date() },
       });
       await tx.verificationToken.deleteMany({ where: { identifier: record.identifier } });
+      // API keys issued under the old password are revoked with it
+      await tx.apiKey.deleteMany({ where: { userId } });
       return true;
     });
 

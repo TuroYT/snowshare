@@ -999,6 +999,7 @@
     "enable": "Activar",
     "disable": "Desactivar",
     "code_label": "Código de autenticación",
+    "password_label": "Contraseña actual",
     "error": "No se pudo actualizar la autenticación en dos pasos. Inténtalo de nuevo."
   },
   "api_docs": {

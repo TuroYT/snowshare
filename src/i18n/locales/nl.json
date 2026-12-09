@@ -999,6 +999,7 @@
     "enable": "Inschakelen",
     "disable": "Uitschakelen",
     "code_label": "Authenticatiecode",
+    "password_label": "Huidig wachtwoord",
     "error": "Kon tweestapsverificatie niet bijwerken. Probeer het opnieuw."
   },
   "api_docs": {

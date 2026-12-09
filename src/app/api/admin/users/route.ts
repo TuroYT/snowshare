@@ -10,7 +10,7 @@ import {
 } from "@/lib/constants";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 import { hashPassword } from "@/lib/security";
-import { revokePasswordResetTokens } from "@/lib/password-reset";
+import { revokePasswordResetTokens, revokeUserApiKeys } from "@/lib/password-reset";
 
 export async function GET(request: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -112,6 +112,7 @@ async function setUserPassword(
       },
     }),
     revokePasswordResetTokens(userId),
+    revokeUserApiKeys(userId),
   ]);
   return NextResponse.json({ success: true });
 }

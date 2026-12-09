@@ -1,15 +1,17 @@
 /**
  * GET  /api/user/totp — Two-factor status (session required)
- * POST /api/user/totp — { action: "setup" } returns a new secret to scan;
- *                       { action: "enable", code } turns it on once a code checks out;
+ * POST /api/user/totp — { action: "setup", password } returns a new secret to scan;
+ *                       { action: "enable", code, password } turns it on once a code checks out;
  *                       { action: "disable", code } turns it off.
- * Only accounts with a password can use it: it protects the email/password sign-in.
+ * Only accounts with a password can use it: it protects the email/password sign-in, and
+ * setting it up or enabling it re-asks the current password (a stolen session is not enough).
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { verifyPassword } from "@/lib/security";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 import { getSettingsCached } from "@/lib/settings";
 import {
@@ -25,6 +27,27 @@ import {
   totpAuthUrl,
   verifyTotp,
 } from "@/lib/totp";
+
+/** Re-authenticates with the current password; wrong attempts are rate limited per user. */
+async function checkPassword(
+  request: NextRequest,
+  userId: string,
+  hash: string,
+  password: unknown
+): Promise<NextResponse | null> {
+  if (typeof password !== "string" || !password) {
+    return apiError(request, ErrorCode.CURRENT_PASSWORD_REQUIRED);
+  }
+  const key = `password:${userId}`;
+  const retryAfter = getRetryAfter("totpVerify", key);
+  if (retryAfter > 0) return rateLimitResponse(request, retryAfter);
+  if (!(await verifyPassword(password, hash))) {
+    recordRateLimitHit("totpVerify", key);
+    return apiError(request, ErrorCode.INCORRECT_CURRENT_PASSWORD);
+  }
+  resetRateLimit("totpVerify", key);
+  return null;
+}
 
 async function currentUser(request: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -61,7 +84,7 @@ export async function POST(request: NextRequest) {
     if (error) return error;
     if (!user.password) return apiError(request, ErrorCode.INVALID_REQUEST);
 
-    let body: { action?: string; code?: string };
+    let body: { action?: string; code?: string; password?: unknown };
     try {
       body = await request.json();
     } catch {
@@ -70,6 +93,8 @@ export async function POST(request: NextRequest) {
 
     if (body.action === "setup") {
       if (user.totpEnabled) return apiError(request, ErrorCode.INVALID_REQUEST);
+      const passwordError = await checkPassword(request, user.id, user.password, body.password);
+      if (passwordError) return passwordError;
       const secret = generateTotpSecret();
       await prisma.user.update({
         where: { id: user.id },
@@ -84,6 +109,10 @@ export async function POST(request: NextRequest) {
     }
     if (!user.totpSecret || user.totpEnabled !== (body.action === "disable")) {
       return apiError(request, ErrorCode.INVALID_REQUEST);
+    }
+    if (body.action === "enable") {
+      const passwordError = await checkPassword(request, user.id, user.password, body.password);
+      if (passwordError) return passwordError;
     }
 
     const retryAfter = getRetryAfter("totpVerify", user.id);

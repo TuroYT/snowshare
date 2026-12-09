@@ -49,4 +49,19 @@ describe("totp", () => {
     expect(sealed).not.toContain(RFC_SECRET);
     expect(openTotpSecret(sealed)).toBe(RFC_SECRET);
   });
+
+  it("refuses to seal or open secrets without NEXTAUTH_SECRET", () => {
+    process.env.NEXTAUTH_SECRET = "test-secret";
+    const sealed = sealTotpSecret(RFC_SECRET);
+    const previous = process.env.NEXTAUTH_SECRET;
+    try {
+      delete process.env.NEXTAUTH_SECRET;
+      expect(() => sealTotpSecret(RFC_SECRET)).toThrow("NEXTAUTH_SECRET");
+      expect(() => openTotpSecret(sealed)).toThrow("NEXTAUTH_SECRET");
+      process.env.NEXTAUTH_SECRET = "";
+      expect(() => sealTotpSecret(RFC_SECRET)).toThrow("NEXTAUTH_SECRET");
+    } finally {
+      process.env.NEXTAUTH_SECRET = previous;
+    }
+  });
 });

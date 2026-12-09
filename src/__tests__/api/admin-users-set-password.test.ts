@@ -14,6 +14,7 @@ jest.mock("@/lib/prisma", () => ({
   prisma: {
     user: { findUnique: jest.fn(), update: jest.fn(), create: jest.fn() },
     verificationToken: { deleteMany: jest.fn() },
+    apiKey: { deleteMany: jest.fn() },
     $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   },
 }));
@@ -37,6 +38,7 @@ const mockFindUnique = prisma.user.findUnique as jest.Mock;
 const mockUpdate = prisma.user.update as jest.Mock;
 const mockCreate = prisma.user.create as jest.Mock;
 const mockTokenDeleteMany = prisma.verificationToken.deleteMany as jest.Mock;
+const mockApiKeyDeleteMany = prisma.apiKey.deleteMany as jest.Mock;
 
 function request(method: "PATCH" | "POST", body: object) {
   return new NextRequest("http://localhost/api/admin/users", {
@@ -61,6 +63,7 @@ beforeEach(() => {
   });
   mockUpdate.mockResolvedValue({});
   mockTokenDeleteMany.mockResolvedValue({ count: 0 });
+  mockApiKeyDeleteMany.mockResolvedValue({ count: 0 });
 });
 
 describe("PATCH setPassword", () => {
@@ -81,6 +84,19 @@ describe("PATCH setPassword", () => {
     });
     // The password and the revocation of the links commit together
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("revokes the user's API keys together with the password change", async () => {
+    const res = await setPassword();
+    expect(res.status).toBe(200);
+    expect(mockApiKeyDeleteMany).toHaveBeenCalledWith({ where: { userId: "target" } });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("revokes nothing when the password is invalid", async () => {
+    const res = await setPassword({ password: "short" });
+    expect(res.status).toBe(400);
+    expect(mockApiKeyDeleteMany).not.toHaveBeenCalled();
   });
 
   it("answers 500 (translated) instead of rejecting when the write fails", async () => {

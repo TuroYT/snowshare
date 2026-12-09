@@ -10,6 +10,7 @@
 jest.mock("@/lib/prisma", () => {
   const prisma: Record<string, unknown> = {
     user: { findUnique: jest.fn(), updateMany: jest.fn() },
+    apiKey: { deleteMany: jest.fn() },
     verificationToken: {
       findUnique: jest.fn(),
       deleteMany: jest.fn(),
@@ -273,6 +274,19 @@ describe("POST /api/auth/reset-password", () => {
   beforeEach(() => {
     mockTokenFind.mockResolvedValue(liveToken);
     mockUserUpdateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it("revokes the user's API keys when the password is reset", async () => {
+    const res = await resetPassword(reset({ token: RAW_TOKEN, password: "newpass1" }));
+    expect(res.status).toBe(200);
+    expect(prisma.apiKey.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+  });
+
+  it("does not revoke API keys when the reset fails", async () => {
+    mockUserUpdateMany.mockResolvedValue({ count: 0 });
+    const res = await resetPassword(reset({ token: RAW_TOKEN, password: "newpass1" }));
+    expect(res.status).toBe(400);
+    expect(prisma.apiKey.deleteMany).not.toHaveBeenCalled();
   });
 
   it("sets the password, clears the forced change, verifies the e-mail and burns the links", async () => {

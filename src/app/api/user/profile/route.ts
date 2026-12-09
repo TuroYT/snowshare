@@ -12,7 +12,7 @@ import {
   PASSWORD_MAX_LENGTH,
 } from "@/lib/constants";
 import { sendVerificationEmail } from "@/lib/email";
-import { revokePasswordResetTokens } from "@/lib/password-reset";
+import { revokePasswordResetTokens, revokeUserApiKeys } from "@/lib/password-reset";
 import crypto from "node:crypto";
 
 const MAX_NAME_LENGTH = 100;
@@ -227,6 +227,8 @@ async function saveProfileUpdate(
     const [updatedUser] = await prisma.$transaction([
       userUpdate,
       revokePasswordResetTokens(userId),
+      // API keys issued under the old password do not survive a password change
+      ...(updateData.password ? [revokeUserApiKeys(userId)] : []),
     ]);
     return updatedUser;
   }

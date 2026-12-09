@@ -999,6 +999,7 @@
     "enable": "Włącz",
     "disable": "Wyłącz",
     "code_label": "Kod uwierzytelniający",
+    "password_label": "Obecne hasło",
     "error": "Nie udało się zmienić uwierzytelniania dwuskładnikowego. Spróbuj ponownie."
   },
   "api_docs": {

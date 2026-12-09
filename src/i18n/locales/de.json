@@ -999,6 +999,7 @@
     "enable": "Aktivieren",
     "disable": "Deaktivieren",
     "code_label": "Authentifizierungscode",
+    "password_label": "Aktuelles Passwort",
     "error": "Die Zwei-Faktor-Authentifizierung konnte nicht geändert werden. Versuchen Sie es erneut."
   },
   "api_docs": {
