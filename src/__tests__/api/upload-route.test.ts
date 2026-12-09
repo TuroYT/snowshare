@@ -203,6 +203,13 @@ describe("POST /api/upload", () => {
       expect(fs.readdirSync(uploadsDir)).toEqual([filePath]);
     });
 
+    it("forwards the maxViews field to the created share", async () => {
+      receiveFile("hello", { maxViews: "3" });
+      const res = await POST(makeRequest());
+      expect(res.status).toBe(201);
+      expect(mockCreate.mock.calls[0][0].data.maxViews).toBe(3);
+    });
+
     it("hashes the password and reports hasPassword", async () => {
       receiveFile("data", { password: "secret123" });
       const res = await POST(makeRequest());

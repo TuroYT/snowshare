@@ -143,6 +143,7 @@ async function finalizeUpload(
       slug: fields.slug,
       password: fields.password,
       expiresAt: fields.expiresAt,
+      maxViews: fields.maxViews,
     },
     context
   );

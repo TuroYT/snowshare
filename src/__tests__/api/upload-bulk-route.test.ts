@@ -72,6 +72,16 @@ describe("POST /api/upload/bulk quota re-check", () => {
     expect(removeTempFiles).toHaveBeenCalledWith(files);
   });
 
+  it("forwards the maxViews field to the option validation", async () => {
+    mockLimits.mockResolvedValue({ ...LIMITS });
+    receive.mockResolvedValue({ files, fields: { maxViews: "3" } });
+    await POST(makeRequest());
+    expect(resolveUploadOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ maxViews: "3" }),
+      expect.anything()
+    );
+  });
+
   it("accepts a bulk upload that fits the re-checked quota exactly", async () => {
     mockLimits
       .mockResolvedValueOnce({ ...LIMITS })

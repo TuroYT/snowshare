@@ -86,6 +86,7 @@ export async function POST(req: NextRequest) {
         slug: fields.slug,
         password: fields.password,
         expiresAt: fields.expiresAt,
+        maxViews: fields.maxViews,
       },
       context
     );
