@@ -624,5 +624,141 @@ describe("FileShare", () => {
       );
       expect(mockStartUpload).toHaveBeenCalledTimes(1);
     });
+
+    it("retries the remaining files on the same share instead of creating a second one", async () => {
+      const { fileInput } = renderForm();
+      let attempt = 1;
+      mockStartUpload.mockImplementation(async (options: StartCall) => {
+        if (attempt === 1 && options.metadata.fileIndex === "0") {
+          options.onAfterResponse?.({ shareSlug: "partial", shareId: "p-id", isBulk: "true" });
+          options.onSuccess?.();
+          return;
+        }
+        if (attempt === 1) {
+          options.onError?.("boom");
+          return;
+        }
+        options.onAfterResponse?.({ shareSlug: "partial", shareId: "p-id", isBulk: "true" });
+        options.onSuccess?.();
+      });
+
+      await selectFiles(fileInput, [makeFile("a.txt"), makeFile("b.txt")]);
+      await user.click(submitButton());
+      expect(await screen.findByRole("alert")).toHaveTextContent("File 2: boom");
+      // The first upload of the first attempt had no share yet
+      expect(startCall(0).metadata).not.toHaveProperty("bulkShareId");
+
+      attempt = 2;
+      await user.click(submitButton());
+
+      await screen.findByText("Share created successfully!");
+      expect(mockStartUpload).toHaveBeenCalledTimes(3);
+      expect(startCall(2).metadata.filename).toBe("b.txt");
+      expect(startCall(2).metadata.bulkShareId).toBe("p-id");
+      expect(screen.getByRole("link")).toHaveAttribute(
+        "href",
+        `${window.location.origin}/f/partial`
+      );
+    });
+
+    it("counts files added before a failed retry", async () => {
+      const { fileInput } = renderForm();
+      mockStartUpload.mockImplementation(async (options: StartCall) => {
+        if (options.metadata.fileIndex === "0" && !options.metadata.bulkShareId) {
+          options.onAfterResponse?.({ shareSlug: "partial", shareId: "p-id", isBulk: "true" });
+          options.onSuccess?.();
+          return;
+        }
+        options.onError?.("boom");
+      });
+
+      await selectFiles(fileInput, [makeFile("a.txt"), makeFile("b.txt"), makeFile("c.txt")]);
+      await user.click(submitButton());
+      await screen.findByText("Selected Files (2)");
+      await user.click(submitButton());
+
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent("1 of 3 files were added")
+      );
+      // The retry still targets the first share, and the failed file keeps being retried
+      expect(startCall(2).metadata.bulkShareId).toBe("p-id");
+      expect(screen.getByText("Selected Files (2)")).toBeInTheDocument();
+    });
+
+    it("starts a brand new share after a fully successful upload", async () => {
+      const { fileInput } = renderForm();
+      let attempt = 1;
+      mockStartUpload.mockImplementation(async (options: StartCall) => {
+        if (attempt === 1 && options.metadata.fileIndex === "1") {
+          options.onError?.("boom");
+          return;
+        }
+        options.onAfterResponse?.({ shareSlug: "s", shareId: "id-" + attempt, isBulk: "true" });
+        options.onSuccess?.();
+      });
+
+      await selectFiles(fileInput, [makeFile("a.txt"), makeFile("b.txt")]);
+      await user.click(submitButton());
+      await screen.findByRole("alert");
+      attempt = 2;
+      await user.click(submitButton());
+      await screen.findByText("Share created successfully!");
+
+      await selectFiles(fileInput, [makeFile("c.txt"), makeFile("d.txt")]);
+      await user.click(submitButton());
+      await waitFor(() => expect(mockStartUpload).toHaveBeenCalledTimes(5));
+      expect(startCall(3).metadata.filename).toBe("c.txt");
+      expect(startCall(3).metadata).not.toHaveProperty("bulkShareId");
+    });
+
+    it("does not show NaN progress when every selected file is empty", async () => {
+      const { fileInput } = renderForm();
+      const pending: Array<() => void> = [];
+      mockStartUpload.mockImplementation(
+        (options: StartCall) =>
+          new Promise<void>((resolve) => {
+            options.onProgress?.(0, 0);
+            pending.push(() => {
+              options.onAfterResponse?.({ shareSlug: "s", shareId: "id", isBulk: "true" });
+              options.onSuccess?.();
+              resolve();
+            });
+          })
+      );
+
+      await selectFiles(fileInput, [makeSizedFile("a.txt", 0), makeSizedFile("b.txt", 0)]);
+      await user.click(submitButton());
+
+      const bar = await screen.findByRole("progressbar");
+      expect(bar.getAttribute("aria-valuenow")).not.toBe("NaN");
+      expect(bar.getAttribute("aria-valuenow")).toBe("0");
+      await act(async () => pending[0]());
+    });
+  });
+
+  describe("note field", () => {
+    it("is cleared after a successful share", async () => {
+      const { fileInput } = renderForm();
+      succeedWith({ shareSlug: "single", shareId: "id" });
+
+      await selectFiles(fileInput, makeFile("a.txt"));
+      await user.type(screen.getByLabelText("Note"), "my note");
+      await user.click(submitButton());
+      await screen.findByText("Share created successfully!");
+
+      expect(screen.getByLabelText("Note")).toHaveValue("");
+    });
+
+    it("is kept when the upload fails", async () => {
+      const { fileInput } = renderForm();
+      mockStartUpload.mockImplementation(async (options: StartCall) => options.onError?.("boom"));
+
+      await selectFiles(fileInput, makeFile("a.txt"));
+      await user.type(screen.getByLabelText("Note"), "my note");
+      await user.click(submitButton());
+      await screen.findByRole("alert");
+
+      expect(screen.getByLabelText("Note")).toHaveValue("my note");
+    });
   });
 });

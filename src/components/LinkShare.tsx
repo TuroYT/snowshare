@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShareForm } from "@/hooks/useShareForm";
+import { isHttpUrl } from "@/lib/client/url";
 import LockedShare from "./shareComponents/LockedShare";
 import ExpirationSettings from "./shareComponents/ExpirationSettings";
 import PasswordField from "./shareComponents/PasswordField";
@@ -18,14 +19,7 @@ import SubmitButton from "./shareComponents/SubmitButton";
 import ShareFormSkeleton from "./ShareFormSkeleton";
 import SkeletonTransition from "@/components/ui/SkeletonTransition";
 
-function isValidUrl(value: string) {
-  try {
-    new URL(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
+const isValidUrl = isHttpUrl;
 
 const LinkShare: React.FC = () => {
   const { t } = useTranslation();

@@ -313,7 +313,7 @@ describe("FileDropZone", () => {
       expect(setError).not.toHaveBeenCalled();
     });
 
-    it("shows a network error when collecting the dropped files fails", async () => {
+    it("shows a drop error when collecting the dropped files fails", async () => {
       const failure = new Error("traversal failed");
       mockCollectDroppedFiles.mockRejectedValue(failure);
       setup();
@@ -321,7 +321,9 @@ describe("FileDropZone", () => {
       dropWith(screen.getByRole("group"), [{ kind: "file" }]);
 
       await waitFor(() =>
-        expect(setError).toHaveBeenCalledWith("Network error — could not create share")
+        expect(setError).toHaveBeenCalledWith(
+          "Could not read the dropped files. Try again or use the file picker."
+        )
       );
       expect(consoleErrorSpy).toHaveBeenCalledWith("FileDropZone drop handling error:", failure);
       expect(screen.queryByText(/Selected Files/)).not.toBeInTheDocument();

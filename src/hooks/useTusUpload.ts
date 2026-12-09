@@ -114,8 +114,8 @@ export function useTusUpload() {
                     errorMessage = translateErrorCode(parsed.error);
                   }
                 } catch (parseError) {
-                  console.error("useTusUpload: error parsing tus error body:", parseError);
-                  errorMessage = body;
+                  // Not JSON (e.g. an HTML error page from a proxy): never show it to the user
+                  console.error("useTusUpload: non-JSON tus error body:", parseError, body);
                 }
               }
               activeUploadsRef.current.delete(upload);

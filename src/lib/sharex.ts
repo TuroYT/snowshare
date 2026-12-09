@@ -55,5 +55,6 @@ export function downloadShareXConfig(origin: string, token: string, kind: ShareX
   a.href = url;
   a.download = `snowshare-${kind}.sxcu`;
   a.click();
-  URL.revokeObjectURL(url);
+  // Revoking right away can cancel the download in some browsers
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
