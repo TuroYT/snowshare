@@ -2,14 +2,16 @@
  * File upload endpoint (multipart/form-data, optionally chunked).
  * The web UI uses the tus endpoint (/api/tus); this route is kept for API clients.
  *
- * Chunked uploads send X-Upload-Id, X-Chunk-Index and X-Total-Chunks headers; chunks are
- * appended to a session file until the last one, which creates the share.
+ * Chunked uploads send X-Upload-Id, X-Chunk-Index and X-Total-Chunks headers (and optionally
+ * X-Total-Size); chunks must arrive in order (0, 1, 2, ...) and are appended to a session file
+ * until the last one, which creates the share. A repeated, skipped or out-of-order chunk is
+ * rejected with 400 and the chunk can be sent again.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { emitShareEvent } from "@/lib/webhooks";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, stat, unlink } from "node:fs/promises";
+import { mkdir, readFile, stat, truncate, unlink, writeFile } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -30,6 +32,7 @@ import {
   rollbackShare,
   uploadErrorResponse,
   UploadError,
+  withIpQuota,
   type UploadContext,
 } from "@/lib/upload-share";
 
@@ -56,7 +59,37 @@ async function fileSizeOrNull(filePath: string): Promise<number | null> {
   }
 }
 
-type ChunkInfo = { isChunked: boolean; uploadId: string | null; index: number; total: number };
+/** Progress of a chunked upload, kept next to the session file. */
+type ChunkState = { next: number; total: number; bytes: number };
+
+function chunkStatePath(sessionPath: string): string {
+  return `${sessionPath}.state`;
+}
+
+async function readChunkState(sessionPath: string): Promise<ChunkState | null> {
+  try {
+    const state = JSON.parse(await readFile(chunkStatePath(sessionPath), "utf8")) as ChunkState;
+    const valid =
+      Number.isInteger(state.next) &&
+      Number.isInteger(state.total) &&
+      Number.isInteger(state.bytes);
+    return valid ? state : null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+type ChunkInfo = {
+  isChunked: boolean;
+  uploadId: string | null;
+  index: number;
+  total: number;
+  /** Size of the whole file when the client declared it (X-Total-Size) */
+  declaredSize: number | null;
+};
 
 /** Parses the chunk headers. Returns null when they are present but invalid. */
 function parseChunkInfo(req: NextRequest): ChunkInfo | null {
@@ -65,12 +98,22 @@ function parseChunkInfo(req: NextRequest): ChunkInfo | null {
   const uploadId = req.headers.get("x-upload-id");
 
   if (chunkIndexHeader === null || totalChunksHeader === null || uploadId === null) {
-    return { isChunked: false, uploadId: null, index: 0, total: 1 };
+    return { isChunked: false, uploadId: null, index: 0, total: 1, declaredSize: null };
   }
 
   const index = Number.parseInt(chunkIndexHeader, 10);
   const total = Number.parseInt(totalChunksHeader, 10);
+  const declaredHeader = req.headers.get("x-total-size");
+  const declaredSize =
+    declaredHeader === null
+      ? null
+      : /^\d{1,15}$/.test(declaredHeader)
+        ? Number(declaredHeader)
+        : Number.NaN;
+  const validDeclaredSize =
+    declaredSize === null || (Number.isSafeInteger(declaredSize) && declaredSize >= 0);
   const valid =
+    validDeclaredSize &&
     /^[a-zA-Z0-9-]{1,100}$/.test(uploadId) &&
     Number.isInteger(index) &&
     Number.isInteger(total) &&
@@ -78,7 +121,7 @@ function parseChunkInfo(req: NextRequest): ChunkInfo | null {
     total >= 1 &&
     index < total;
 
-  return valid ? { isChunked: true, uploadId, index, total } : null;
+  return valid ? { isChunked: true, uploadId, index, total, declaredSize } : null;
 }
 
 /** Creates the share for a completely received file and moves it to storage. */
@@ -87,19 +130,27 @@ async function finalizeUpload(
   context: UploadContext,
   file: ReceivedFile,
   fields: Record<string, string>,
-  pending: { tempPath: string | null }
+  pending: { tempPath: string | null },
+  declaredSize: number | null
 ): Promise<NextResponse> {
   const totalSize = (await fileSizeOrNull(pending.tempPath!)) ?? 0;
+  if (declaredSize !== null && totalSize !== declaredSize) {
+    throw new UploadError(400, ErrorCode.INVALID_REQUEST);
+  }
 
   const options = await resolveUploadOptions(
-    { slug: fields.slug, password: fields.password, expiresAt: fields.expiresAt },
+    {
+      slug: fields.slug,
+      password: fields.password,
+      expiresAt: fields.expiresAt,
+    },
     context
   );
 
-  const share = await createFileShareRecord(options, context, {
-    isBulk: false,
-    size: totalSize,
-  });
+  // Re-check the quota now that the whole file is here: parallel uploads may have used it up
+  const share = await withIpQuota(context.clientIp, context.isAuthenticated, totalSize, () =>
+    createFileShareRecord(options, context, { isBulk: false, size: totalSize })
+  );
 
   const finalFileName = generateSafeFilename(file.filename, share.id);
   try {
@@ -150,12 +201,50 @@ function rejectInvalidUploadRequest(req: NextRequest): NextResponse | null {
   return null;
 }
 
-/** Bytes already received for this chunked upload (0 for a first chunk or a single request) */
-async function bytesAlreadyReceived(sessionPath: string | null, chunkIndex: number) {
-  if (!sessionPath || chunkIndex === 0) return 0;
-  const size = await fileSizeOrNull(sessionPath);
-  if (size === null) throw new UploadError(400, ErrorCode.INVALID_REQUEST);
+/**
+ * Bytes already received for this chunked upload (0 for a first chunk or a single request).
+ * Rejects a chunk that is not the next one expected (duplicate, skipped or out of order).
+ */
+async function bytesAlreadyReceived(sessionPath: string | null, chunk: ChunkInfo) {
+  if (!sessionPath || chunk.index === 0) return 0;
+  const [size, state] = await Promise.all([
+    fileSizeOrNull(sessionPath),
+    readChunkState(sessionPath),
+  ]);
+  if (size === null || !state) throw new UploadError(400, ErrorCode.INVALID_REQUEST);
+  if (state.next !== chunk.index || state.total !== chunk.total || state.bytes !== size) {
+    throw new UploadError(400, ErrorCode.INVALID_REQUEST);
+  }
   return size;
+}
+
+/** Appends a received chunk to the session file; an interrupted append is rolled back. */
+async function appendChunk(
+  sessionPath: string,
+  chunkFile: ReceivedFile,
+  chunkIndex: number,
+  totalChunks: number,
+  alreadyReceived: number
+): Promise<void> {
+  if (chunkIndex === 0) await removeSessionFile(chunkStatePath(sessionPath));
+  try {
+    await pipeline(
+      createReadStream(chunkFile.tempPath),
+      createWriteStream(sessionPath, { flags: chunkIndex === 0 ? "w" : "a" })
+    );
+  } catch (error) {
+    // Drop the partial chunk so the same chunk can be sent again
+    await truncate(sessionPath, alreadyReceived).catch((truncateError) => {
+      console.error("Upload: failed to roll back partial chunk:", truncateError);
+    });
+    throw error;
+  }
+  const state: ChunkState = {
+    next: chunkIndex + 1,
+    total: totalChunks,
+    bytes: alreadyReceived + chunkFile.size,
+  };
+  await writeFile(chunkStatePath(sessionPath), JSON.stringify(state));
 }
 
 export async function POST(req: NextRequest) {
@@ -173,7 +262,7 @@ export async function POST(req: NextRequest) {
   if (!chunk) {
     return apiErrorWithStatus(req, ErrorCode.INVALID_REQUEST, 400);
   }
-  const { index: chunkIndex, total: totalChunks } = chunk;
+  const { index: chunkIndex, total: totalChunks, declaredSize } = chunk;
 
   const limits = await getUploadLimits(context.clientIp, context.isAuthenticated);
   const uploadsDir = getUploadDir();
@@ -192,7 +281,7 @@ export async function POST(req: NextRequest) {
 
     await mkdir(uploadsDir, { recursive: true });
 
-    const alreadyReceived = await bytesAlreadyReceived(sessionPath, chunkIndex);
+    const alreadyReceived = await bytesAlreadyReceived(sessionPath, chunk);
 
     const effectiveMaxBytes = Math.min(limits.maxFileSizeBytes, limits.remainingQuotaBytes);
     const result = await receiveMultipart(req, {
@@ -209,10 +298,7 @@ export async function POST(req: NextRequest) {
 
     if (sessionPath) {
       // Append this chunk to the session file (first chunk truncates any stale content)
-      await pipeline(
-        createReadStream(file.tempPath),
-        createWriteStream(sessionPath, { flags: chunkIndex === 0 ? "w" : "a" })
-      );
+      await appendChunk(sessionPath, file, chunkIndex, totalChunks, alreadyReceived);
       await removeTempFiles(received);
       received = [];
 
@@ -228,7 +314,11 @@ export async function POST(req: NextRequest) {
     }
 
     // --- Finalize (single request or last chunk) ---
-    return await finalizeUpload(req, context, file, result.fields, pending);
+    try {
+      return await finalizeUpload(req, context, file, result.fields, pending, declaredSize);
+    } finally {
+      if (sessionPath) await removeSessionFile(chunkStatePath(sessionPath));
+    }
   } catch (error) {
     await removeTempFiles(received);
     if (pending.tempPath) {

@@ -79,6 +79,12 @@ function createLibs() {
     }),
     generateSafeFilename: jest.fn().mockReturnValue("share-1_file.txt"),
     moveToStorage: jest.fn().mockResolvedValue(undefined),
+    normalizeRelativePath: jest.fn((p: string) =>
+      p.replaceAll("\\", "/").replace(/^\/+/, "").replaceAll(/\.\.+/g, ".")
+    ),
+    validateFilePath: jest.fn(
+      (p: string) => !!p && !p.includes("..") && !p.includes("\\") && !p.startsWith("/")
+    ),
     deleteFromStorage: jest.fn().mockResolvedValue(undefined),
     emitShareEvent: jest.fn().mockResolvedValue(undefined),
     rollbackShare: jest.fn().mockResolvedValue(undefined),
@@ -1085,6 +1091,83 @@ describe("createTusHooks", () => {
         expect(error.status_code).toBe(429);
         expect(libs.createFileShareRecord).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe("bulk relative path", () => {
+    const bulkCreate = (relativePath?: string, extra = {}) => ({
+      id: "u1",
+      size: 10,
+      metadata: { isBulk: "true", fileIndex: "0", filename: "file.txt", relativePath, ...extra },
+    });
+
+    it.each([
+      ["parent traversal", "../../etc/passwd"],
+      ["embedded traversal", "dir/../../x"],
+      ["dots only", ".."],
+    ])("normalizes %s so it cannot escape the share", async (_label, relativePath) => {
+      const result = await hooks.onUploadCreate({}, bulkCreate(relativePath));
+      const stored = (result.metadata as Record<string, string>).relativePath;
+      expect(stored).not.toContain("..");
+      expect(libs.validateFilePath(stored)).toBe(true);
+    });
+
+    it("stores the normalized path in the upload metadata", async () => {
+      const result = await hooks.onUploadCreate({}, bulkCreate("\\dir\\sub\\a.txt"));
+      expect((result.metadata as Record<string, string>).relativePath).toBe("dir/sub/a.txt");
+    });
+
+    it("rejects an invalid path with a 400 before any byte is stored", async () => {
+      libs.validateFilePath.mockReturnValueOnce(false);
+      const error = await rejection(hooks.onUploadCreate({}, bulkCreate("a/b")));
+      expect(error.status_code).toBe(400);
+      expect(JSON.parse(error.body as string)).toEqual({ error: "FILENAME_INVALID" });
+      expect(libs.validateUploadOptions).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the file name when the path is empty", async () => {
+      const result = await hooks.onUploadCreate({}, bulkCreate(""));
+      expect((result.metadata as Record<string, string>).relativePath).toBe("file.txt");
+    });
+
+    it("does not touch the metadata of a non-bulk upload", async () => {
+      const result = await hooks.onUploadCreate(
+        {},
+        { id: "u1", size: 10, metadata: { filename: "f.txt", relativePath: "../x" } }
+      );
+      expect((result.metadata as Record<string, string>).relativePath).toBe("../x");
+    });
+
+    it("rejects an unsafe path on finish too", async () => {
+      libs.prisma.share.findUnique.mockResolvedValue({
+        id: "bulk-1",
+        slug: "s",
+        isBulk: true,
+        ownerId: "user-1",
+      });
+      libs.validateFilePath.mockReturnValueOnce(false);
+      const error = await rejection(
+        hooks.onUploadFinish(
+          {},
+          {
+            id: "upload-x",
+            size: 10,
+            offset: 10,
+            metadata: {
+              isBulk: "true",
+              bulkShareId: "bulk-1",
+              filename: "f.txt",
+              relativePath: "x",
+              ss_ip: "1.2.3.4",
+              ss_user: "user-1",
+              ss_auth: "1",
+            },
+          }
+        )
+      );
+      expect(error.status_code).toBe(400);
+      expect(libs.moveToStorage).not.toHaveBeenCalled();
+      expect(libs.prisma.shareFile.create).not.toHaveBeenCalled();
     });
   });
 });

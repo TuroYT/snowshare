@@ -110,7 +110,9 @@ describe("POST /api/upload", () => {
     });
   }
 
-  const sessionFiles = () => fs.readdirSync(uploadsDir).filter((f) => f.startsWith("temp_upload_"));
+  const sessionFiles = () =>
+    fs.readdirSync(uploadsDir).filter((f) => f.startsWith("temp_upload_") && !f.endsWith(".state"));
+  const stateFiles = () => fs.readdirSync(uploadsDir).filter((f) => f.endsWith(".state"));
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -250,6 +252,81 @@ describe("POST /api/upload", () => {
       expect(mockReceive).not.toHaveBeenCalled();
     });
 
+    describe("quota re-check after receiving", () => {
+      it("rejects a file that no longer fits and deletes it", async () => {
+        const content = "0123456789";
+        mockLimits
+          .mockResolvedValueOnce({ ...LIMITS }) // at request start
+          .mockResolvedValueOnce({ ...LIMITS, remainingQuotaBytes: 9 }); // after receiving
+        receiveFile(content);
+        const res = await POST(makeRequest());
+        expect(res.status).toBe(429);
+        expect((await res.json()).code).toBe(ErrorCode.IP_QUOTA_EXCEEDED);
+        expect(mockCreate).not.toHaveBeenCalled();
+        expect(fs.readdirSync(uploadsDir)).toEqual([]);
+      });
+
+      it("accepts a file that fits exactly", async () => {
+        mockLimits
+          .mockResolvedValueOnce({ ...LIMITS })
+          .mockResolvedValueOnce({ ...LIMITS, remainingQuotaBytes: 10 });
+        receiveFile("0123456789");
+        expect((await POST(makeRequest())).status).toBe(201);
+      });
+
+      it("rejects a completed chunked upload that no longer fits and cleans up", async () => {
+        receiveFile("AAAAA");
+        await POST(
+          makeRequest({ "x-chunk-index": "0", "x-total-chunks": "2", "x-upload-id": "u1" })
+        );
+        mockLimits.mockResolvedValue({ ...LIMITS, remainingQuotaBytes: 9 });
+        receiveFile("BBBBB");
+        const res = await POST(
+          makeRequest({ "x-chunk-index": "1", "x-total-chunks": "2", "x-upload-id": "u1" })
+        );
+        expect(res.status).toBe(429);
+        expect(mockCreate).not.toHaveBeenCalled();
+        expect(fs.readdirSync(uploadsDir)).toEqual([]);
+      });
+
+      it("lets only one of two parallel uploads through when they do not fit together", async () => {
+        const QUOTA = 15;
+        let used = 0;
+        let received = 0;
+        let bothReceived: () => void = () => undefined;
+        const barrier = new Promise<void>((resolve) => (bothReceived = resolve));
+        // Both uploads see the full quota when they start, as in two simultaneous requests
+        mockLimits.mockImplementation(async () => ({
+          ...LIMITS,
+          remainingQuotaBytes: QUOTA - used,
+        }));
+        mockCreate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          used += Number(data.size);
+          return { id: `share-${used}`, type: "FILE", expiresAt: null, password: null, slug: "s" };
+        });
+        mockReceive.mockImplementation(async (_req: NextRequest, options: { tempDir: string }) => {
+          const tempPath = path.join(options.tempDir, `upload_tmp_${tempCounter++}`);
+          fs.writeFileSync(tempPath, "0123456789");
+          if (++received === 2) bothReceived();
+          await barrier;
+          return {
+            files: [
+              { fieldName: "file", filename: "a.txt", mimeType: "text/plain", tempPath, size: 10 },
+            ],
+            fields: {},
+          };
+        });
+
+        const [a, b] = await Promise.all([POST(makeRequest()), POST(makeRequest())]);
+        expect([a.status, b.status].sort()).toEqual([201, 429]);
+        expect(mockCreate).toHaveBeenCalledTimes(1);
+        // The rejected upload left no file behind: only the stored one remains
+        expect(fs.readdirSync(uploadsDir).filter((f) => f.startsWith("upload_tmp_"))).toEqual([]);
+        expect(fs.readdirSync(uploadsDir)).toHaveLength(1);
+      });
+    });
+
     it("returns FILE_REQUIRED when no file was received", async () => {
       mockReceive.mockResolvedValueOnce({ files: [], fields: {} });
       const res = await POST(makeRequest());
@@ -329,6 +406,133 @@ describe("POST /api/upload", () => {
       expect(sessionFiles()).toHaveLength(0);
     });
 
+    describe("chunk ordering", () => {
+      /** Sends a chunk and returns the response */
+      async function sendChunk(
+        index: number,
+        total: number,
+        content: string,
+        extra: Record<string, string> = {}
+      ) {
+        const callsBefore = mockReceive.mock.calls.length;
+        receiveFile(content);
+        const res = await POST(makeRequest({ ...chunkHeaders(index, total), ...extra }));
+        // A request rejected before receiving leaves its queued file unused: drop it
+        if (mockReceive.mock.calls.length === callsBefore) mockReceive.mockReset();
+        return res;
+      }
+
+      function storedContent(): string {
+        const filePath = mockUpdate.mock.calls[0][0].data.filePath as string;
+        return fs.readFileSync(path.join(uploadsDir, filePath), "utf8");
+      }
+
+      it("rejects a repeated chunk without corrupting the session", async () => {
+        expect((await sendChunk(0, 3, "AAA")).status).toBe(201);
+        expect((await sendChunk(1, 3, "BBB")).status).toBe(201);
+
+        const duplicate = await sendChunk(1, 3, "BBB");
+        expect(duplicate.status).toBe(400);
+        expect((await duplicate.json()).code).toBe(ErrorCode.INVALID_REQUEST);
+
+        expect((await sendChunk(2, 3, "CCC")).status).toBe(201);
+        expect(storedContent()).toBe("AAABBBCCC");
+      });
+
+      it("rejects a skipped chunk and accepts the missing one afterwards", async () => {
+        await sendChunk(0, 3, "AAA");
+        const skipped = await sendChunk(2, 3, "CCC");
+        expect(skipped.status).toBe(400);
+        // The rejected chunk was not received: the session still holds the first chunk only
+        expect(fs.readFileSync(path.join(uploadsDir, sessionFiles()[0]), "utf8")).toBe("AAA");
+
+        expect((await sendChunk(1, 3, "BBB")).status).toBe(201);
+        expect((await sendChunk(2, 3, "CCC")).status).toBe(201);
+        expect(storedContent()).toBe("AAABBBCCC");
+      });
+
+      it("rejects a chunk that comes back to an earlier index", async () => {
+        await sendChunk(0, 3, "AAA");
+        await sendChunk(1, 3, "BBB");
+        expect((await sendChunk(0, 3, "XXX")).status).toBe(201); // restart at 0 is a new upload
+        expect((await sendChunk(2, 3, "CCC")).status).toBe(400); // 1 is expected now
+        expect((await sendChunk(1, 3, "BBB")).status).toBe(201);
+        expect((await sendChunk(2, 3, "CCC")).status).toBe(201);
+        expect(storedContent()).toBe("XXXBBBCCC");
+      });
+
+      it("rejects a chunk that announces a different total", async () => {
+        await sendChunk(0, 3, "AAA");
+        expect((await sendChunk(1, 4, "BBB")).status).toBe(400);
+        expect((await sendChunk(1, 2, "BBB")).status).toBe(400);
+        expect((await sendChunk(1, 3, "BBB")).status).toBe(201);
+      });
+
+      it("rejects a session whose size no longer matches what was received", async () => {
+        await sendChunk(0, 2, "AAA");
+        fs.appendFileSync(path.join(uploadsDir, sessionFiles()[0]), "junk");
+        expect((await sendChunk(1, 2, "BBB")).status).toBe(400);
+      });
+
+      it("rejects a chunk whose state file is missing or unreadable", async () => {
+        await sendChunk(0, 2, "AAA");
+        const statePath = path.join(uploadsDir, stateFiles()[0]);
+        fs.writeFileSync(statePath, "not json");
+        expect((await sendChunk(1, 2, "BBB")).status).toBe(400);
+        fs.rmSync(statePath);
+        expect((await sendChunk(1, 2, "BBB")).status).toBe(400);
+      });
+
+      it("removes the state file once the upload is complete", async () => {
+        await sendChunk(0, 2, "AAA");
+        expect(stateFiles()).toHaveLength(1);
+        await sendChunk(1, 2, "BBB");
+        expect(stateFiles()).toHaveLength(0);
+        expect(sessionFiles()).toHaveLength(0);
+      });
+
+      it("removes the state file when finalization fails", async () => {
+        await sendChunk(0, 2, "AAA");
+        receiveFile("BBB", { slug: "bad slug!" });
+        expect((await POST(makeRequest(chunkHeaders(1, 2)))).status).toBe(400);
+        expect(stateFiles()).toHaveLength(0);
+        expect(sessionFiles()).toHaveLength(0);
+      });
+
+      it("accepts a final size that matches X-Total-Size", async () => {
+        await sendChunk(0, 2, "AAA", { "x-total-size": "6" });
+        expect((await sendChunk(1, 2, "BBB", { "x-total-size": "6" })).status).toBe(201);
+        expect(mockCreate.mock.calls[0][0].data.size).toBe(BigInt(6));
+      });
+
+      it.each([
+        ["too small", "7"],
+        ["too large", "5"],
+        ["zero", "0"],
+      ])("rejects a final size that differs from X-Total-Size (%s)", async (_label, declared) => {
+        await sendChunk(0, 2, "AAA", { "x-total-size": declared });
+        const res = await sendChunk(1, 2, "BBB", { "x-total-size": declared });
+        expect(res.status).toBe(400);
+        expect(mockCreate).not.toHaveBeenCalled();
+        expect(sessionFiles()).toHaveLength(0);
+        expect(stateFiles()).toHaveLength(0);
+      });
+
+      it.each([["abc"], ["-1"], ["1.5"], [""]])(
+        "rejects an invalid X-Total-Size (%p)",
+        async (v) => {
+          const res = await sendChunk(0, 1, "AAA", { "x-total-size": v });
+          expect(res.status).toBe(400);
+          expect(mockReceive).not.toHaveBeenCalled();
+        }
+      );
+
+      it("checks X-Total-Size on a single-chunk upload too", async () => {
+        expect((await sendChunk(0, 1, "AAA", { "x-total-size": "4" })).status).toBe(400);
+        expect((await sendChunk(0, 1, "AAA", { "x-total-size": "3" })).status).toBe(201);
+      });
+    });
+
     it("finalizes a single-chunk upload", async () => {
       receiveFile("only");
       const res = await POST(makeRequest(chunkHeaders(0, 1)));
@@ -365,14 +569,15 @@ describe("POST /api/upload", () => {
       expect(mockReceive).not.toHaveBeenCalled();
     });
 
-    it("allows later chunks even if the quota is now exhausted", async () => {
+    it("rejects the last chunk when the quota was used up in the meantime", async () => {
       receiveFile("AAA");
       await POST(makeRequest(chunkHeaders(0, 2)));
       mockLimits.mockResolvedValue({ ...LIMITS, remainingQuotaBytes: 0 });
       receiveFile("B");
       const res = await POST(makeRequest(chunkHeaders(1, 2)));
-      expect(res.status).toBe(201);
+      expect(res.status).toBe(429);
       expect(mockReceive.mock.calls[1][1].maxTotalBytes).toBe(0);
+      expect(sessionFiles()).toHaveLength(0);
     });
 
     it("removes the session file when finalization fails", async () => {
