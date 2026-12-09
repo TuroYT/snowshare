@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { S3Client, HeadBucketCommand, S3ServiceException } from "@aws-sdk/client-s3";
 import { apiError, ErrorCode } from "@/lib/api-errors";
 import { detectLocale, translate } from "@/lib/i18n-server";
+import { decryptSettingsSecrets } from "@/lib/settings-secrets";
 
 // Statuses that prove the S3 server was reached (bucket ok, wrong region, auth/ACL issue, missing bucket, bad config).
 const REACHABLE_STATUS_CODES = new Set([200, 301, 400, 403, 404]);
@@ -25,7 +26,8 @@ async function resolveS3TestSecret(
   const sameTarget =
     (settings?.s3Endpoint || undefined) === endpoint &&
     (settings?.s3AccessKeyId || undefined) === accessKeyId;
-  return sameTarget ? (settings?.s3SecretAccessKey ?? undefined) : undefined;
+  if (!sameTarget || !settings) return undefined;
+  return decryptSettingsSecrets(settings).s3SecretAccessKey ?? undefined;
 }
 
 function buildS3TestClient(

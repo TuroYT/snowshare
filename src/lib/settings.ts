@@ -1,5 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import type { Settings } from "@/generated/prisma";
+import {
+  SETTINGS_SECRET_FIELDS,
+  decryptSettingsSecrets,
+  encryptSettingSecret,
+  isEncryptedSecret,
+} from "@/lib/settings-secrets";
 
 const SETTINGS_CACHE_TTL_MS = 30 * 1000;
 
@@ -12,12 +18,45 @@ interface SettingsCacheEntry {
 // Kept on globalThis so the Next.js bundle and server.js (tsx) share one cache per process
 const globalForSettings = globalThis as unknown as {
   __snowshareSettingsCache?: SettingsCacheEntry;
+  __snowshareSettingsGeneration?: number;
 };
 
+function currentGeneration(): number {
+  return globalForSettings.__snowshareSettingsGeneration ?? 0;
+}
+
 /**
- * Returns the Settings row, cached in memory for a short TTL.
+ * One-time, idempotent upgrade: encrypts secrets still stored as plaintext.
+ * Each update only matches the exact plaintext value that was read, so a concurrent
+ * admin write or a second instance running the same upgrade is never overwritten.
+ */
+export async function upgradeLegacySettingsSecrets(row: Settings): Promise<void> {
+  for (const field of SETTINGS_SECRET_FIELDS) {
+    const stored = row[field];
+    if (!stored || isEncryptedSecret(stored)) continue;
+    try {
+      await prisma.settings.updateMany({
+        where: { id: row.id, [field]: stored },
+        data: { [field]: encryptSettingSecret(stored) },
+      });
+    } catch (error) {
+      console.error(`Settings: failed to encrypt legacy plaintext ${field}:`, error);
+    }
+  }
+}
+
+async function loadSettings(): Promise<Settings | null> {
+  const row = (await prisma.settings.findFirst()) ?? null;
+  if (!row) return null;
+  await upgradeLegacySettingsSecrets(row);
+  return decryptSettingsSecrets(row);
+}
+
+/**
+ * Returns the Settings row with secrets decrypted, cached in memory for a short TTL.
  * Hot paths (downloads, uploads, auth, quotas) read settings on every request;
  * call invalidateSettingsCache() after any write to the Settings table.
+ * The result holds clear secrets: never send it to a client.
  */
 export async function getSettingsCached(): Promise<Settings | null> {
   const now = Date.now();
@@ -25,16 +64,22 @@ export async function getSettingsCached(): Promise<Settings | null> {
   if (cached && cached.expiresAt > now) return cached.value;
   if (cached?.pending) return cached.pending;
 
-  const pending = Promise.resolve(prisma.settings.findFirst())
-    .then((settings = null) => {
-      globalForSettings.__snowshareSettingsCache = {
-        value: settings,
-        expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS,
-      };
+  // A fetch only fills the cache if no invalidation happened since it started
+  const generation = currentGeneration();
+  const pending = loadSettings()
+    .then((settings) => {
+      if (currentGeneration() === generation) {
+        globalForSettings.__snowshareSettingsCache = {
+          value: settings,
+          expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS,
+        };
+      }
       return settings;
     })
     .catch((error) => {
-      globalForSettings.__snowshareSettingsCache = undefined;
+      if (currentGeneration() === generation) {
+        globalForSettings.__snowshareSettingsCache = undefined;
+      }
       throw error;
     });
 
@@ -48,6 +93,7 @@ export async function getSettingsCached(): Promise<Settings | null> {
 
 /** Drops the cached settings so the next read hits the database. */
 export function invalidateSettingsCache(): void {
+  globalForSettings.__snowshareSettingsGeneration = currentGeneration() + 1;
   globalForSettings.__snowshareSettingsCache = undefined;
 }
 
