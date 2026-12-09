@@ -139,13 +139,19 @@ Changes that can affect an existing instance. The full changelog is on the [rele
 
 ### Security and performance audit
 
-- Client IP: SnowShare now uses the last `X-Forwarded-For` entry (the one added by your reverse proxy) instead of the first, which clients could forge to get around quotas. Nothing changes with a single reverse proxy. If several proxies are chained (Cloudflare → nginx → SnowShare), set `TRUSTED_PROXY_COUNT` to their number. If SnowShare is exposed directly with no proxy, set `TRUSTED_PROXY_COUNT=0` so forwarding headers sent by clients are ignored.
+- Client IP: SnowShare now uses the last `X-Forwarded-For` entry (the one added by your reverse proxy) instead of the first, which clients could forge to get around quotas. Nothing changes with a single reverse proxy. If several proxies are chained (Cloudflare → nginx → SnowShare), set `TRUSTED_PROXY_COUNT` to their number. Since the defaults change below, `TRUSTED_PROXY_COUNT` is `0` unless you set it.
 - API keys are hashed with HMAC-SHA256 keyed with `NEXTAUTH_SECRET`. Keys created with a recent release could not authenticate; recreate them from your profile if needed. Changing `NEXTAUTH_SECRET` invalidates every API key, and every session as before. A client that sends too many invalid keys now gets a `429` instead of being treated as anonymous.
 - View limits: download links built by the share page use a short-lived signed `token` instead of `?password=`. Direct downloads without a token (`/f/<slug>/download`, `/api/download/<slug>`, bulk ZIP and individual bulk files) count one view per request, Range requests included, so `maxViews` can no longer be bypassed. `?password=` is still accepted.
 - Anonymous file uploads now follow the "allow anonymous file sharing" admin setting on every upload endpoint.
 - Profile: changing your email address requires your current password (for password accounts), and a new verification email when email verification is enabled.
 - Database: a nullable `Share.size` column and some indexes are added automatically. No data is modified.
 - Docker: the image has a `HEALTHCHECK`. The unused `/var/log` volume was removed from `docker-compose.yml`, and expired shares are now cleaned up inside the app every hour (the old cron script is gone).
+
+### Startup secret and proxy defaults
+
+- SnowShare refuses to start when `NEXTAUTH_SECRET` is missing, shorter than 32 characters, or a known placeholder (`changeme-in-prod`, `your-secret-key-here`...). Generate one with `openssl rand -base64 32`. Changing the secret logs everyone out and invalidates API keys, so existing instances with a strong secret are not affected.
+- `docker-compose.yml` no longer ships a default secret: `NEXTAUTH_SECRET` must come from your environment or a `.env` file next to it.
+- `TRUSTED_PROXY_COUNT` now defaults to `0`: forwarding headers are ignored and the socket address is used. **If SnowShare runs behind a reverse proxy, set `TRUSTED_PROXY_COUNT=1` (or the number of proxies)**, otherwise every visitor shares the proxy's IP for quotas and rate limiting. When `X-Forwarded-For` has fewer entries than `TRUSTED_PROXY_COUNT`, the header is ignored (`X-Real-IP` or the socket address is used) instead of trusting a client-supplied value.
 
 ## Getting help
 

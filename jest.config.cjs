@@ -23,7 +23,7 @@ const config = {
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1",
   },
-  testPathIgnorePatterns: ["<rootDir>/node_modules/", "<rootDir>/.next/", "<rootDir>/.worktrees/"],
+  testPathIgnorePatterns: ["<rootDir>/node_modules/", "<rootDir>/.next/", "<rootDir>/.worktrees/", "<rootDir>/.claude/"],
   transform: {
     "^.+\\.(ts|tsx)$": ["ts-jest", tsJestOptions],
     // ESM-only dependencies (see transformIgnorePatterns) are transpiled to CommonJS

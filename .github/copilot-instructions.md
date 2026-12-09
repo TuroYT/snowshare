@@ -109,7 +109,8 @@ npm run cleanup:expired  # Remove expired shares (tsx script)
 
 - `DATABASE_URL`: PostgreSQL connection string
 - `NEXTAUTH_URL`: Base URL (http://localhost:3000)
-- `NEXTAUTH_SECRET`: Random JWT secret (use `openssl rand -base64 32`)
+- `NEXTAUTH_SECRET`: Random JWT secret, 32+ characters (use `openssl rand -base64 32`); the server refuses to start without it
+- `TRUSTED_PROXY_COUNT`: Reverse proxies in front of the app (default 0; set 1 behind a proxy)
 - `ALLOW_SIGNUP`: Boolean (controls `Settings.allowSignup`, exported as `NEXT_PUBLIC_ALLOW_SIGNUP`)
 - `PORT`: Dev server port (default 3000)
 

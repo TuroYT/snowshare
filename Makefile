@@ -75,6 +75,13 @@ db-deploy: ## Deploy migrations (production)
 setup: ## First-time setup: install deps + copy .env + DB setup
 	npm install
 	@if [ ! -f .env ]; then cp .env.example .env; echo ".env created from .env.example — fill in your values"; fi
+	@secret=$$(grep -E '^NEXTAUTH_SECRET=' .env | tail -n1 | cut -d= -f2- | tr -d '"'"'"' '); \
+	if [ -z "$$secret" ] || [ "$$secret" = "your-secret-key-here" ] || [ "$$secret" = "changeme-in-prod" ]; then \
+		new=$$(openssl rand -base64 32) || exit 1; \
+		grep -v '^NEXTAUTH_SECRET=' .env > .env.tmp || true; \
+		echo "NEXTAUTH_SECRET=\"$$new\"" >> .env.tmp && mv .env.tmp .env; \
+		echo "NEXTAUTH_SECRET generated in .env"; \
+	fi
 	$(MAKE) db-setup
 
 cleanup: ## Remove expired shares
