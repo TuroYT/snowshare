@@ -189,7 +189,7 @@ describe("GET /api/auth/verify-email: e-mail case", () => {
     mockQueryRaw.mockResolvedValue([]);
   });
 
-  it("verifies a mixed-case address through its lowercase token and an id-based update", async () => {
+  it("verifies a mixed-case address typed in the link, tried as typed first, with an id-based update", async () => {
     mockTokenFindFirst.mockResolvedValueOnce({ expires: FUTURE });
     mockUserFindUnique.mockResolvedValueOnce({ id: "user-1", email: "user@example.com" });
     const response = await GET(makeRequest({ token: "t", email: "User@Example.com" }));
@@ -198,7 +198,7 @@ describe("GET /api/auth/verify-email: e-mail case", () => {
     expect(mockTokenFindFirst.mock.calls[0][0].where.identifier_token.identifier).toBe(
       "email-verify:user@example.com"
     );
-    expect(mockUserFindUnique.mock.calls[0][0].where).toEqual({ email: "user@example.com" });
+    expect(mockUserFindUnique.mock.calls[0][0].where).toEqual({ email: "User@Example.com" });
     expect(mockUserUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "user-1" } })
     );

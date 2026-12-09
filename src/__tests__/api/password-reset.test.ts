@@ -433,7 +433,7 @@ describe("POST /api/auth/forgot-password: e-mail case", () => {
     expect(mockTokenCreate.mock.calls[0][0].data.identifier).toBe("password-reset:exact");
   });
 
-  it("tries the normalized address, then the typed one, then a lower() match", async () => {
+  it("tries the address as typed, then the normalized one, then a lower() match", async () => {
     mockQueryRaw.mockResolvedValueOnce([{ id: "u1" }]);
     mockUserFindUnique
       .mockResolvedValueOnce(null)
@@ -444,8 +444,8 @@ describe("POST /api/auth/forgot-password: e-mail case", () => {
 
     expect(res.status).toBe(200);
     expect(mockUserFindUnique.mock.calls.map((c) => c[0].where)).toEqual([
-      { email: "legacy@b.co" },
       { email: "LEGACY@b.CO" },
+      { email: "legacy@b.co" },
       { id: "u1" },
     ]);
     expect(mockSend).toHaveBeenCalledWith("Legacy@B.co", expect.any(String));

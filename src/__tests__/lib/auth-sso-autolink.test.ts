@@ -78,12 +78,13 @@ describe("SSO e-mail case", () => {
     (prisma.$queryRaw as jest.Mock).mockReset().mockResolvedValue([]);
   });
 
-  it("matches the normalized address exactly first", async () => {
-    (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce(linked);
+  it("tries the address as typed first, then the normalized one", async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce(linked);
     expect(await signInWith("User@Example.COM")).toBe(true);
-    expect((prisma.user.findUnique as jest.Mock).mock.calls[0][0].where).toEqual({
-      email: "user@example.com",
-    });
+    expect((prisma.user.findUnique as jest.Mock).mock.calls.map((c) => c[0].where)).toEqual([
+      { email: "User@Example.COM" },
+      { email: "user@example.com" },
+    ]);
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
@@ -125,8 +126,8 @@ describe("SSO e-mail case", () => {
     expect(data.email).toBe("new@example.com");
   });
 
-  it("finds an existing user through the adapter by exact lowercase match", async () => {
-    (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce({
+  it("finds an existing user through the adapter, trying the typed address first", async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({
       id: "u1",
       email: "legacy@x.com",
     });
@@ -134,9 +135,23 @@ describe("SSO e-mail case", () => {
     const found = await options.adapter!.getUserByEmail!("Legacy@X.com");
 
     expect(found).toMatchObject({ id: "u1" });
-    expect((prisma.user.findUnique as jest.Mock).mock.calls[0][0].where).toEqual({
-      email: "legacy@x.com",
-    });
+    expect((prisma.user.findUnique as jest.Mock).mock.calls.map((c) => c[0].where)).toEqual([
+      { email: "Legacy@X.com" },
+      { email: "legacy@x.com" },
+    ]);
+  });
+
+  it("returns each of two case-variant accounts for its own address", async () => {
+    const rows: Record<string, { id: string; email: string }> = {
+      "BOB@x.com": { id: "u2", email: "BOB@x.com" },
+      "bob@x.com": { id: "u3", email: "bob@x.com" },
+    };
+    (prisma.user.findUnique as jest.Mock).mockImplementation(
+      async ({ where }: { where: { email?: string } }) => rows[where.email ?? ""] ?? null
+    );
+    const options = await getAuthOptions();
+    expect(await options.adapter!.getUserByEmail!("BOB@x.com")).toMatchObject({ id: "u2" });
+    expect(await options.adapter!.getUserByEmail!("bob@x.com")).toMatchObject({ id: "u3" });
   });
 });
 

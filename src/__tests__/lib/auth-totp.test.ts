@@ -116,7 +116,7 @@ describe("credentials authorize with TOTP", () => {
     resetRateLimit("login", "10.0.0.1:a@b.c");
     await expect(authorize({ email: "  A@B.C ", password: "nope" }, req)).resolves.toBeNull();
 
-    expect(mockPrisma.user.findUnique.mock.calls[0][0].where).toEqual({ email: "a@b.c" });
+    expect(mockPrisma.user.findUnique.mock.calls[0][0].where).toEqual({ email: "A@B.C" });
     expect(getRemainingEvents("login", "10.0.0.1:a@b.c")).toBe(9);
   });
 });

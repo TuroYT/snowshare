@@ -39,11 +39,11 @@ describe("findUserByEmail", () => {
 
   afterEach(() => warn.mockRestore());
 
-  it("returns the exact match on the normalized address without any other query", async () => {
+  it("returns the exact match on the trimmed address as typed without any other query", async () => {
     mockPrisma.user.findUnique.mockResolvedValueOnce({ id: "exact" });
     await expect(findUserByEmail("  Alice@X.com ")).resolves.toEqual({ id: "exact" });
     expect(mockPrisma.user.findUnique).toHaveBeenCalledTimes(1);
-    expect(mockPrisma.user.findUnique.mock.calls[0][0].where).toEqual({ email: "alice@x.com" });
+    expect(mockPrisma.user.findUnique.mock.calls[0][0].where).toEqual({ email: "Alice@X.com" });
     expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
   });
 
@@ -55,13 +55,28 @@ describe("findUserByEmail", () => {
     expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
   });
 
-  it("tries the address as typed when the normalized one is not stored", async () => {
-    mockPrisma.user.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "typed" });
-    await expect(findUserByEmail("ALICE@x.com")).resolves.toEqual({ id: "typed" });
+  it("falls back to the normalized address when the typed one is not stored", async () => {
+    mockPrisma.user.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "lower" });
+    await expect(findUserByEmail("ALICE@x.com")).resolves.toEqual({ id: "lower" });
     expect(mockPrisma.user.findUnique.mock.calls.map((c) => c[0].where)).toEqual([
-      { email: "alice@x.com" },
       { email: "ALICE@x.com" },
+      { email: "alice@x.com" },
     ]);
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("returns each of two case-variant accounts for its own address", async () => {
+    const rows: Record<string, { id: string }> = {
+      "BOB@x.com": { id: "u2" },
+      "bob@x.com": { id: "u3" },
+    };
+    mockPrisma.user.findUnique.mockImplementation(
+      async ({ where }: { where: { email?: string } }) => rows[where.email ?? ""] ?? null
+    );
+    await expect(findUserByEmail("BOB@x.com")).resolves.toEqual({ id: "u2" });
+    await expect(findUserByEmail("bob@x.com")).resolves.toEqual({ id: "u3" });
+    // Neither variant typed: the lowercase row wins; no ambiguity query is needed
+    await expect(findUserByEmail("Bob@x.com")).resolves.toEqual({ id: "u3" });
     expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
   });
 

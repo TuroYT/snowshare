@@ -48,7 +48,9 @@ export async function findUserByEmail<T extends Prisma.UserDefaultArgs = Record<
   if (!isValidEmail(normalized)) return null;
   const base = (args ?? {}) as Prisma.UserDefaultArgs;
 
-  for (const candidate of typed === normalized ? [normalized] : [normalized, typed]) {
+  // The address as typed first: a legacy mixed-case account (BOB@x.com) stays reachable even
+  // when another account holds the lowercase form (bob@x.com)
+  for (const candidate of typed === normalized ? [normalized] : [typed, normalized]) {
     const exact = await prisma.user.findUnique({ ...base, where: { email: candidate } });
     if (exact) return exact as Prisma.UserGetPayload<T>;
   }
