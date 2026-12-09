@@ -2,12 +2,26 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
-import { S3Client, HeadBucketCommand, S3ServiceException } from "@aws-sdk/client-s3";
+import {
+  S3Client,
+  HeadBucketCommand,
+  ListObjectsV2Command,
+  S3ServiceException,
+} from "@aws-sdk/client-s3";
 import { apiError, ErrorCode } from "@/lib/api-errors";
 import { detectLocale, translate } from "@/lib/i18n-server";
 
-// Statuses that prove the S3 server was reached (bucket ok, wrong region, auth/ACL issue, missing bucket, bad config).
-const REACHABLE_STATUS_CODES = new Set([200, 301, 400, 403, 404]);
+// Error codes (from a response body) meaning the credentials were rejected.
+const BAD_CREDENTIAL_CODES = new Set([
+  "SignatureDoesNotMatch",
+  "InvalidAccessKeyId",
+  "InvalidToken",
+  "ExpiredToken",
+  "TokenRefreshRequired",
+  "AuthorizationHeaderMalformed",
+  "AccountProblem",
+  "InvalidSecurity",
+]);
 
 /**
  * The stored secret is only reused against the stored endpoint and access key, so it is
@@ -42,6 +56,45 @@ function buildS3TestClient(
   });
 }
 
+function s3Failure(err: S3ServiceException, bucket: string): { success: false; error: string } {
+  const status = err.$metadata?.httpStatusCode;
+  if (err.name === "NoSuchBucket" || status === 404) {
+    return { success: false, error: `Bucket "${bucket}" does not exist (NoSuchBucket)` };
+  }
+  if (BAD_CREDENTIAL_CODES.has(err.name)) {
+    return { success: false, error: `S3 rejected the credentials (${err.name}): ${err.message}` };
+  }
+  if (status === 301 || err.name === "PermanentRedirect") {
+    return {
+      success: false,
+      error: "The bucket is in another region or endpoint: check the region.",
+    };
+  }
+  return { success: false, error: err.message || err.name };
+}
+
+/**
+ * A HEAD response has no body, so a 403 cannot tell a wrong secret from a missing
+ * permission. A ListObjectsV2 call returns the S3 error code, which can.
+ * AccessDenied proves the credentials were accepted (the key just lacks list rights),
+ * which is enough for uploads to work.
+ */
+async function resolveForbidden(
+  s3: S3Client,
+  bucket: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    await s3.send(new ListObjectsV2Command({ Bucket: bucket, MaxKeys: 1 }));
+    return { success: true };
+  } catch (err) {
+    if (err instanceof S3ServiceException) {
+      if (err.name === "AccessDenied") return { success: true };
+      return s3Failure(err, bucket);
+    }
+    throw err;
+  }
+}
+
 async function testS3Connectivity(
   s3: S3Client,
   bucket: string
@@ -51,9 +104,8 @@ async function testS3Connectivity(
     return { success: true };
   } catch (err) {
     if (err instanceof S3ServiceException) {
-      const status = err.$metadata?.httpStatusCode;
-      if (status && REACHABLE_STATUS_CODES.has(status)) return { success: true };
-      return { success: false, error: err.message };
+      if (err.$metadata?.httpStatusCode === 403) return resolveForbidden(s3, bucket);
+      return s3Failure(err, bucket);
     }
     throw err;
   }

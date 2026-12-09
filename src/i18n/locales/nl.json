@@ -836,6 +836,8 @@
       "account_already_linked": "Account al gekoppeld",
       "account_linking_failed": "Account koppeling mislukt",
       "cannot_unlink_last_account": "Het laatste account kan niet worden losgekoppeld. Houd ten minste één inlogmethode.",
+      "last_admin": "De laatste beheerder kan niet worden gedegradeerd of verwijderd. Maak eerst een andere gebruiker beheerder.",
+      "last_login_method": "De laatste actieve inlogprovider kan niet worden uitgeschakeld zolang inloggen met wachtwoord is uitgeschakeld.",
       "token_required": "Token is vereist",
       "token_invalid": "Ongeldige token",
       "token_expired": "Token verlopen",

@@ -836,6 +836,8 @@
       "account_already_linked": "Compte déjà lié",
       "account_linking_failed": "Échec de la liaison du compte",
       "cannot_unlink_last_account": "Impossible de dissocier votre dernier compte. Gardez au moins une méthode de connexion.",
+      "last_admin": "Impossible de rétrograder ou de supprimer le dernier administrateur. Promouvez d'abord un autre utilisateur.",
+      "last_login_method": "Impossible de désactiver le dernier fournisseur de connexion actif tant que la connexion par mot de passe est désactivée.",
       "token_required": "Le jeton est requis",
       "token_invalid": "Jeton invalide",
       "token_expired": "Jeton expiré",
