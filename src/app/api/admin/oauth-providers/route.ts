@@ -1,10 +1,79 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@/generated/prisma";
 import { encrypt } from "@/lib/crypto-link";
 import { getServerSession } from "next-auth";
-import { getAuthOptions } from "@/lib/auth";
+import { getAuthOptions, invalidateProvidersCache } from "@/lib/auth";
 import { isValidDisplayName } from "@/lib/validation";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
+
+interface ProviderInput {
+  name: string;
+  displayName: string;
+  enabled: boolean | undefined;
+  clientId: string | undefined;
+  issuer: string | undefined;
+  tenantId: string | undefined;
+}
+
+/**
+ * Upserts a provider. When password sign-in is off, refuses to disable the last enabled
+ * provider (nobody could sign in anymore). The check and the write share one serializable
+ * transaction so two concurrent requests cannot each disable "the other" provider.
+ */
+async function saveProvider(input: ProviderInput, encryptedSecret: string | undefined) {
+  const { name, displayName, enabled, clientId, issuer, tenantId } = input;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await prisma.$transaction(
+        async (tx) => {
+          if (enabled === false) {
+            const existing = await tx.oAuthProvider.findUnique({
+              where: { name },
+              select: { enabled: true },
+            });
+            if (existing?.enabled) {
+              const settings = await tx.settings.findFirst({
+                select: { disableCredentialsLogin: true },
+              });
+              const otherEnabled = await tx.oAuthProvider.count({
+                where: { enabled: true, name: { not: name } },
+              });
+              if (settings?.disableCredentialsLogin && otherEnabled === 0) {
+                return { ok: false as const };
+              }
+            }
+          }
+          const provider = await tx.oAuthProvider.upsert({
+            where: { name },
+            create: {
+              name,
+              displayName,
+              enabled,
+              clientId,
+              clientSecret: encryptedSecret,
+              issuer,
+              tenantId,
+            },
+            update: {
+              displayName,
+              enabled,
+              clientId,
+              ...(encryptedSecret && { clientSecret: encryptedSecret }),
+              issuer,
+              tenantId,
+            },
+          });
+          return { ok: true as const, provider };
+        },
+        { isolationLevel: "Serializable" satisfies Prisma.TransactionIsolationLevel }
+      );
+    } catch (error) {
+      const conflict = (error as { code?: string } | null)?.code === "P2034";
+      if (!conflict || attempt >= 3) throw error;
+    }
+  }
+}
 
 export async function GET(request: NextRequest) {
   const authOptions = await getAuthOptions();
@@ -79,26 +148,16 @@ export async function POST(request: NextRequest) {
     const encryptedSecret =
       clientSecret && secretKey ? encrypt(clientSecret, secretKey) : undefined;
 
-    const provider = await prisma.oAuthProvider.upsert({
-      where: { name },
-      create: {
-        name,
-        displayName: safeDisplayName,
-        enabled,
-        clientId,
-        clientSecret: encryptedSecret,
-        issuer,
-        tenantId,
-      },
-      update: {
-        displayName: safeDisplayName,
-        enabled,
-        clientId,
-        ...(encryptedSecret && { clientSecret: encryptedSecret }),
-        issuer,
-        tenantId,
-      },
-    });
+    const saved = await saveProvider(
+      { name, displayName: safeDisplayName, enabled, clientId, issuer, tenantId },
+      encryptedSecret
+    );
+    if (!saved.ok) {
+      return apiError(request, ErrorCode.LAST_LOGIN_METHOD);
+    }
+    const provider = saved.provider;
+    // The providers list is cached for 60 s in src/lib/auth.ts: apply the change right away
+    invalidateProvidersCache();
 
     return NextResponse.json({
       provider: {
