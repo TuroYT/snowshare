@@ -4,7 +4,7 @@
 
 const mockPrisma = {
   settings: { findFirst: jest.fn() },
-  user: { findUnique: jest.fn(), updateMany: jest.fn() },
+  user: { findUnique: jest.fn(), findFirst: jest.fn(), updateMany: jest.fn() },
   oAuthProvider: { findMany: jest.fn() },
 };
 jest.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
@@ -44,7 +44,7 @@ describe("credentials authorize with TOTP", () => {
     jest.clearAllMocks();
     mockPrisma.user.updateMany.mockResolvedValue({ count: 1 });
     resetRateLimit("login", "10.0.0.1:a@b.c");
-    mockPrisma.user.findUnique.mockResolvedValue({
+    mockPrisma.user.findFirst.mockResolvedValue({
       id: "u1",
       email: "a@b.c",
       name: null,
@@ -107,5 +107,15 @@ describe("credentials authorize with TOTP", () => {
 
     expect(getRemainingEvents("login", "203.0.113.7:a@b.c")).toBe(9);
     expect(getRemainingEvents("login", "10.9.9.9:a@b.c")).toBe(10);
+  });
+
+  it("finds the account whatever the case typed, and throttles all cases under one key", async () => {
+    resetRateLimit("login", "10.0.0.1:a@b.c");
+    await expect(authorize({ email: "  A@B.C ", password: "nope" }, req)).resolves.toBeNull();
+
+    expect(mockPrisma.user.findFirst.mock.calls[0][0].where).toEqual({
+      email: { equals: "a@b.c", mode: "insensitive" },
+    });
+    expect(getRemainingEvents("login", "10.0.0.1:a@b.c")).toBe(9);
   });
 });

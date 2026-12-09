@@ -13,7 +13,7 @@ jest.mock("@/lib/prisma", () => ({
       delete: jest.fn(),
     },
     user: {
-      findUnique: jest.fn(),
+      findFirst: jest.fn(),
       update: jest.fn(),
     },
   },
@@ -30,7 +30,7 @@ import { NextRequest } from "next/server";
 
 const mockTokenFindFirst = prisma.verificationToken.findUnique as jest.Mock;
 const mockTokenDelete = prisma.verificationToken.delete as jest.Mock;
-const mockUserFindUnique = prisma.user.findUnique as jest.Mock;
+const mockUserFindUnique = prisma.user.findFirst as jest.Mock;
 const mockUserUpdate = prisma.user.update as jest.Mock;
 
 function makeRequest(params: Record<string, string>): NextRequest {
@@ -121,7 +121,7 @@ describe("GET /api/auth/verify-email", () => {
       expect(data.success).toBe(true);
       expect(mockUserUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { email: "user@example.com" },
+          where: { id: "user-1" },
           data: expect.objectContaining({ emailVerified: expect.any(Date) }),
         })
       );
@@ -175,5 +175,49 @@ describe("GET /api/auth/verify-email", () => {
 
       expect(response.status).toBe(500);
     });
+  });
+});
+
+describe("GET /api/auth/verify-email: e-mail case", () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+    mockTokenDelete.mockResolvedValue({});
+    mockUserUpdate.mockResolvedValue({});
+    mockUserFindUnique.mockResolvedValue({ id: "user-1" });
+  });
+
+  it("verifies a mixed-case address through its lowercase token and a case-insensitive lookup", async () => {
+    mockTokenFindFirst.mockResolvedValueOnce({ expires: FUTURE });
+    const response = await GET(makeRequest({ token: "t", email: "User@Example.com" }));
+
+    expect(response.status).toBe(200);
+    expect(mockTokenFindFirst.mock.calls[0][0].where.identifier_token.identifier).toBe(
+      "email-verify:user@example.com"
+    );
+    expect(mockUserFindUnique.mock.calls[0][0].where.email).toEqual({
+      equals: "user@example.com",
+      mode: "insensitive",
+    });
+    expect(mockUserUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "user-1" } })
+    );
+  });
+
+  it("still accepts a link mailed before addresses were normalized", async () => {
+    mockTokenFindFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ expires: FUTURE });
+    const response = await GET(makeRequest({ token: "t", email: "User@Example.com" }));
+
+    expect(response.status).toBe(200);
+    expect(mockTokenFindFirst.mock.calls[1][0].where.identifier_token.identifier).toBe(
+      "email-verify:User@Example.com"
+    );
+  });
+
+  it("does not look twice when the address is already lowercase", async () => {
+    mockTokenFindFirst.mockResolvedValueOnce(null);
+    const response = await GET(makeRequest({ token: "t", email: "user@example.com" }));
+
+    expect(response.status).toBe(400);
+    expect(mockTokenFindFirst).toHaveBeenCalledTimes(1);
   });
 });

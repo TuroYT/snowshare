@@ -8,6 +8,7 @@ jest.mock("@/lib/prisma", () => ({
   prisma: {
     user: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
       findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
@@ -205,7 +206,7 @@ describe("admin users route (extra branches)", () => {
     });
 
     it("rejects an existing email", async () => {
-      user.findUnique.mockResolvedValue({ id: "other", isAdmin: true });
+      user.findFirst.mockResolvedValueOnce({ id: "other" });
       const res = await POST(req("POST", { email: "a@b.co", password: "password123" }));
       expect(res.status).toBe(400);
     });
@@ -237,5 +238,32 @@ describe("admin users route (extra branches)", () => {
       expect(res.status).toBe(500);
       expect(console.error).toHaveBeenCalled();
     });
+  });
+});
+
+describe("admin users route: e-mail case", () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockSession.mockResolvedValue({ user: { id: "admin" } });
+    user.findUnique.mockResolvedValue({ id: "admin", isAdmin: true });
+    user.create.mockResolvedValue({ id: "n1" });
+  });
+
+  it("creates the user with a lowercase address", async () => {
+    const res = await POST(req("POST", { email: " New@B.Co ", password: "password123" }));
+    expect(res.status).toBe(201);
+    expect(user.create.mock.calls[0][0].data.email).toBe("new@b.co");
+  });
+
+  it("rejects an address that exists in another case", async () => {
+    user.findFirst.mockResolvedValueOnce({ id: "legacy" });
+    const res = await POST(req("POST", { email: "New@B.Co", password: "password123" }));
+    expect(res.status).toBe(400);
+    expect(user.findFirst.mock.calls[0][0].where.email).toEqual({
+      equals: "new@b.co",
+      mode: "insensitive",
+    });
+    expect(user.create).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSettingsCached } from "@/lib/settings";
 import { prisma } from "@/lib/prisma";
+import { normalizeEmail, emailEquals } from "@/lib/normalize-email";
 import {
   isValidEmail,
   isValidPassword,
@@ -191,7 +192,9 @@ export async function POST(request: NextRequest) {
       return rateLimitResponse(request, retryAfter);
     }
 
-    const { email, password, isFirstUser, captchaToken } = await request.json();
+    const body = await request.json();
+    const { password, isFirstUser, captchaToken } = body;
+    const email = typeof body.email === "string" ? normalizeEmail(body.email) : body.email;
 
     const userCount = await prisma.user.count();
     const isActuallyFirstUser = userCount === 0;
@@ -209,8 +212,9 @@ export async function POST(request: NextRequest) {
       if (captchaError) return captchaError;
     }
 
-    const existingUser = await prisma.user.findUnique({
-      where: { email },
+    const existingUser = await prisma.user.findFirst({
+      where: { email: emailEquals(email) },
+      select: { id: true },
     });
 
     if (existingUser) {

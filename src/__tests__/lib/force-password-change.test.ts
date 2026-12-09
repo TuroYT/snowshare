@@ -8,7 +8,7 @@
 
 const mockPrisma = {
   settings: { findFirst: jest.fn() },
-  user: { findUnique: jest.fn() },
+  user: { findUnique: jest.fn(), findFirst: jest.fn() },
   oAuthProvider: { findMany: jest.fn() },
 };
 jest.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
@@ -226,7 +226,7 @@ describe("credentials authorize: mustChangePassword", () => {
     const provider = options.providers.find((p) => p.id === "credentials") as unknown as {
       options: { authorize: Authorize };
     };
-    mockPrisma.user.findUnique.mockResolvedValue({
+    mockPrisma.user.findFirst.mockResolvedValue({
       id: "u9",
       email: "must@change.co",
       name: null,
@@ -251,7 +251,7 @@ describe("credentials authorize: mustChangePassword", () => {
       options: { authorize: Authorize };
     };
     let readAt = 0;
-    mockPrisma.user.findUnique.mockImplementation(async () => {
+    mockPrisma.user.findFirst.mockImplementation(async () => {
       readAt = Date.now();
       await new Promise((resolve) => setTimeout(resolve, 5));
       return {

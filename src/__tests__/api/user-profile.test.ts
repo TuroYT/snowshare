@@ -10,6 +10,7 @@ jest.mock("@/lib/prisma", () => ({
   prisma: {
     user: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
       update: jest.fn(),
     },
     verificationToken: {
@@ -56,6 +57,7 @@ import { sendVerificationEmail } from "@/lib/email";
 import { NextRequest } from "next/server";
 
 const mockFindUnique = prisma.user.findUnique as jest.Mock;
+const mockFindFirst = prisma.user.findFirst as jest.Mock;
 const mockUpdate = prisma.user.update as jest.Mock;
 const mockTokenCreate = prisma.verificationToken.create as jest.Mock;
 const mockTokenDeleteMany = prisma.verificationToken.deleteMany as jest.Mock;
@@ -223,16 +225,15 @@ describe("/api/user/profile", () => {
       });
 
       it("rejects an email already in use", async () => {
-        mockFindUnique
-          .mockResolvedValueOnce(passwordUser)
-          .mockResolvedValueOnce({ id: "other-user" });
+        mockFindUnique.mockResolvedValueOnce(passwordUser);
+        mockFindFirst.mockResolvedValueOnce({ id: "other-user" });
         const res = await PATCH(makeRequest({ email: "taken@example.com", currentPassword: "pw" }));
         expect(res.status).toBe(400);
         expect((await res.json()).code).toBe("USER_ALREADY_EXISTS");
       });
 
       it("marks the new email as verified when verification is not required", async () => {
-        mockFindUnique.mockResolvedValueOnce(passwordUser).mockResolvedValueOnce(null);
+        mockFindUnique.mockResolvedValueOnce(passwordUser);
         const res = await PATCH(makeRequest({ email: "new@example.com", currentPassword: "pw" }));
         expect(res.status).toBe(200);
         const data = mockUpdate.mock.calls[0][0].data;
@@ -244,7 +245,7 @@ describe("/api/user/profile", () => {
 
       it("treats missing settings as no verification required", async () => {
         mockGetSettings.mockResolvedValue(null);
-        mockFindUnique.mockResolvedValueOnce(passwordUser).mockResolvedValueOnce(null);
+        mockFindUnique.mockResolvedValueOnce(passwordUser);
         const res = await PATCH(makeRequest({ email: "new@example.com", currentPassword: "pw" }));
         expect(res.status).toBe(200);
         expect(mockSendVerificationEmail).not.toHaveBeenCalled();
@@ -252,7 +253,7 @@ describe("/api/user/profile", () => {
 
       it("sends a verification email when required", async () => {
         mockGetSettings.mockResolvedValue({ emailVerificationRequired: true, smtpEnabled: true });
-        mockFindUnique.mockResolvedValueOnce(passwordUser).mockResolvedValueOnce(null);
+        mockFindUnique.mockResolvedValueOnce(passwordUser);
         const res = await PATCH(makeRequest({ email: "new@example.com", currentPassword: "pw" }));
         expect(res.status).toBe(200);
         expect((await res.json()).requiresVerification).toBe(true);
@@ -268,7 +269,7 @@ describe("/api/user/profile", () => {
 
       it("still succeeds when sending the verification email fails", async () => {
         mockGetSettings.mockResolvedValue({ emailVerificationRequired: true, smtpEnabled: true });
-        mockFindUnique.mockResolvedValueOnce(passwordUser).mockResolvedValueOnce(null);
+        mockFindUnique.mockResolvedValueOnce(passwordUser);
         mockSendVerificationEmail.mockRejectedValue(new Error("smtp down"));
         const res = await PATCH(makeRequest({ email: "new@example.com", currentPassword: "pw" }));
         expect(res.status).toBe(200);
@@ -276,18 +277,14 @@ describe("/api/user/profile", () => {
       });
 
       it("skips re-authentication for accounts without a password (OAuth)", async () => {
-        mockFindUnique
-          .mockResolvedValueOnce({ ...passwordUser, password: null })
-          .mockResolvedValueOnce(null);
+        mockFindUnique.mockResolvedValueOnce({ ...passwordUser, password: null });
         const res = await PATCH(makeRequest({ email: "new@example.com" }));
         expect(res.status).toBe(200);
         expect(mockVerifyPassword).not.toHaveBeenCalled();
       });
 
       it("leaves the new email of an account without a password unverified", async () => {
-        mockFindUnique
-          .mockResolvedValueOnce({ ...passwordUser, password: null })
-          .mockResolvedValueOnce(null);
+        mockFindUnique.mockResolvedValueOnce({ ...passwordUser, password: null });
         const res = await PATCH(makeRequest({ email: "new@example.com" }));
         expect(res.status).toBe(200);
         // A verified email makes the account eligible for SSO auto-links (src/lib/auth.ts)
@@ -331,7 +328,7 @@ describe("/api/user/profile", () => {
 
       it("drops pending reset links when the e-mail changes (they went to the old address)", async () => {
         mockVerifyPassword.mockResolvedValue(true);
-        mockFindUnique.mockResolvedValueOnce(passwordUser).mockResolvedValueOnce(null);
+        mockFindUnique.mockResolvedValueOnce(passwordUser);
         mockGetSettings.mockResolvedValue({ emailVerificationRequired: false });
         await PATCH(makeRequest({ email: "new@example.com", currentPassword: "pw" }));
         expect(mockTokenDeleteMany).toHaveBeenCalledWith({
@@ -438,5 +435,52 @@ describe("/api/user/profile", () => {
       expect(res.status).toBe(500);
       expect(consoleErrorSpy).toHaveBeenCalled();
     });
+  });
+});
+
+describe("/api/user/profile: e-mail case", () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    mockGetSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockFindUnique.mockResolvedValue(passwordUser);
+    mockUpdate.mockResolvedValue(updatedUser);
+    mockVerifyPassword.mockResolvedValue(true);
+    mockGetSettings.mockResolvedValue({ emailVerificationRequired: false });
+    (prisma.$transaction as jest.Mock).mockImplementation((ops: Promise<unknown>[]) =>
+      Promise.all(ops)
+    );
+    mockTokenDeleteMany.mockResolvedValue({ count: 0 });
+  });
+
+  it("stores the new address lowercase", async () => {
+    const res = await PATCH(makeRequest({ email: " New@Example.COM ", currentPassword: "pw" }));
+    expect(res.status).toBe(200);
+    expect(mockUpdate.mock.calls[0][0].data.email).toBe("new@example.com");
+  });
+
+  it("rejects an address held by another account in another case", async () => {
+    mockFindFirst.mockResolvedValueOnce({ id: "other-user" });
+    const res = await PATCH(makeRequest({ email: "Taken@Example.com", currentPassword: "pw" }));
+    expect((await res.json()).code).toBe("USER_ALREADY_EXISTS");
+    expect(mockFindFirst.mock.calls[0][0].where).toEqual({
+      email: { equals: "taken@example.com", mode: "insensitive" },
+      id: { not: "user-1" },
+    });
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it("lets a user lowercase their own legacy mixed-case address", async () => {
+    mockFindUnique.mockResolvedValue({ ...passwordUser, email: "Alice@Example.com" });
+    const res = await PATCH(makeRequest({ email: "alice@example.com", currentPassword: "pw" }));
+    expect(res.status).toBe(200);
+    expect(mockUpdate.mock.calls[0][0].data.email).toBe("alice@example.com");
+  });
+
+  it("does not treat a different case of the same address as a change", async () => {
+    const res = await PATCH(makeRequest({ email: "ALICE@example.com", name: "Alice B" }));
+    expect(res.status).toBe(200);
+    expect(mockVerifyPassword).not.toHaveBeenCalled();
+    expect(mockUpdate.mock.calls[0][0].data.email).toBeUndefined();
   });
 });
