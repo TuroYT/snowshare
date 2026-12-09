@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "node:path";
 import { getStorageReadStream, getStorageFileSize } from "@/lib/storage";
-import { nodeStreamToWebStream, parseRangeHeader } from "@/lib/stream-utils";
+import { nodeStreamToWebStream, parseRangeHeader, shouldIgnoreRange } from "@/lib/stream-utils";
 import { getMimeType, isSafeForInline, sanitizeFilenameForHeader } from "@/lib/mime-types";
 
 export interface StreamStoredFileOptions {
@@ -40,8 +40,18 @@ export async function streamStoredFile(
   const type = contentType || getMimeType(path.extname(key).toLowerCase());
   const safeFilename = sanitizeFilenameForHeader(filename || "download");
 
+  // Same disposition for ranged and full responses: media players send Range requests, and an
+  // "attachment" there would break inline playback of what the full response serves inline
+  let inline = false;
+  if (disposition !== "attachment" && isSafeForInline(type)) {
+    inline =
+      disposition === "inline-when-safe" || !!request.headers.get("accept")?.includes("text/html");
+  }
+  const contentDisposition = `${inline ? "inline" : "attachment"}; filename="${safeFilename}"`;
+
+  // Unknown units and multi-range requests are ignored: the full file is sent with 200
   const range = request.headers.get("range");
-  if (range) {
+  if (range && !shouldIgnoreRange(range)) {
     const rangeResult = parseRangeHeader(range, fileSize);
     if (!rangeResult) {
       return new Response(null, {
@@ -57,7 +67,7 @@ export async function streamStoredFile(
     headers.set("Accept-Ranges", "bytes");
     headers.set("Content-Length", String(end - start + 1));
     headers.set("Content-Type", type);
-    headers.set("Content-Disposition", `attachment; filename="${safeFilename}"`);
+    headers.set("Content-Disposition", contentDisposition);
 
     return new NextResponse(nodeStreamToWebStream(fileStream) as ReadableStream<Uint8Array>, {
       status: 206,
@@ -65,21 +75,12 @@ export async function streamStoredFile(
     });
   }
 
-  let inline = false;
-  if (disposition !== "attachment" && isSafeForInline(type)) {
-    inline =
-      disposition === "inline-when-safe" || !!request.headers.get("accept")?.includes("text/html");
-  }
-
   const fileStream = await getStorageReadStream(key);
   const headers = new Headers(NO_CACHE_HEADERS);
   headers.set("Content-Length", String(fileSize));
   headers.set("Content-Type", type);
   headers.set("Accept-Ranges", "bytes");
-  headers.set(
-    "Content-Disposition",
-    `${inline ? "inline" : "attachment"}; filename="${safeFilename}"`
-  );
+  headers.set("Content-Disposition", contentDisposition);
 
   return new NextResponse(nodeStreamToWebStream(fileStream) as ReadableStream<Uint8Array>, {
     status: 200,

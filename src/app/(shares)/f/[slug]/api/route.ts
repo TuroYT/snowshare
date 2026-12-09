@@ -136,19 +136,26 @@ export async function POST(
     return apiError(request, ErrorCode.INVALID_JSON);
   }
 
-  const { action, password } = body;
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return apiError(request, ErrorCode.INVALID_REQUEST);
+  }
 
-  if (!action) {
+  const { action, password } = body as { action?: unknown; password?: unknown };
+
+  if (!action || typeof action !== "string") {
+    return apiError(request, ErrorCode.INVALID_REQUEST);
+  }
+  if (password != null && typeof password !== "string") {
     return apiError(request, ErrorCode.INVALID_REQUEST);
   }
 
   try {
     if (action === "info") {
-      return await handleInfo(request, slug, password);
+      return await handleInfo(request, slug, password ?? undefined);
     }
 
     if (action === "download") {
-      return await handleDownload(request, slug, password);
+      return await handleDownload(request, slug, password ?? undefined);
     }
 
     return apiError(request, ErrorCode.INVALID_REQUEST);

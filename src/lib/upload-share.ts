@@ -15,6 +15,8 @@ import { getUploadDir, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/co
 import { getSettingsCached } from "@/lib/settings";
 import { deleteShareFiles, isS3Enabled, uploadToStorage } from "@/lib/storage";
 import { lookupIpGeolocation } from "@/lib/ip-geolocation";
+import { parseMaxViews } from "@/lib/max-views";
+import { isUniqueConstraintError } from "@/lib/prisma-errors";
 import {
   generateRandomSlug,
   getMaxAnonExpiry,
@@ -57,10 +59,6 @@ export interface ResolvedUploadOptions {
   expiresAt: Date | null;
   maxViews: number | null;
   note: string | null;
-}
-
-function isUniqueConstraintError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 }
 
 /** Rejects anonymous uploads when the admin disabled anonymous file sharing. */
@@ -109,11 +107,11 @@ function applyAnonExpiryLimit(expiresAt: Date | null, anonExpiry: AnonExpiryMode
   return expiresAt;
 }
 
+/** Same rules as the JSON API; an invalid limit is rejected instead of becoming unlimited. */
 function parseUploadMaxViews(raw: RawUploadOptions["maxViews"]): number | null {
-  const maxViewsNumber = typeof raw === "string" ? Number.parseInt(raw, 10) : (raw ?? null);
-  return maxViewsNumber && Number.isInteger(maxViewsNumber) && maxViewsNumber > 0
-    ? maxViewsNumber
-    : null;
+  const parsed = parseMaxViews(raw);
+  if (!parsed.valid) throw new UploadError(400, ErrorCode.INVALID_MAX_VIEWS);
+  return parsed.value;
 }
 
 /**
@@ -133,6 +131,8 @@ export async function validateUploadOptions(
     checkSlugAvailability?: boolean;
   } = {}
 ): Promise<ValidatedUploadOptions> {
+  const maxViews = parseUploadMaxViews(raw.maxViews);
+
   const slug = raw.slug?.trim() || null;
   if (slug && !isValidSlug(slug)) {
     throw new UploadError(400, ErrorCode.SLUG_INVALID);
@@ -162,7 +162,7 @@ export async function validateUploadOptions(
     slug,
     password,
     expiresAt,
-    maxViews: parseUploadMaxViews(raw.maxViews),
+    maxViews,
     note: raw.note?.slice(0, MAX_NOTE_LENGTH) || null,
   };
 }

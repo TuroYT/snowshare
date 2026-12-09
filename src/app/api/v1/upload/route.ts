@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
       await removeTempFiles(files);
       return apiError(request, ErrorCode.INVALID_REQUEST);
     }
-    const maxViews = fields.maxViews ? Number.parseInt(fields.maxViews, 10) : undefined;
+    const maxViews = fields.maxViews;
 
     // Create share record with the temporary path first
     const tempKey = file.tempPath.slice(uploadsDir.length + 1);

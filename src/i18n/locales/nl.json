@@ -773,6 +773,7 @@
       "invalid_request": "Ongeldig verzoek",
       "missing_data": "Vereiste gegevens ontbreken",
       "invalid_json": "Ongeldige JSON-gegevens",
+      "invalid_max_views": "De weergavelimiet moet een geheel getal tussen 1 en 2147483647 zijn.",
       "unauthorized": "Niet geautoriseerd",
       "forbidden": "Toegang geweigerd",
       "admin_only": "Alleen voor beheerders",
