@@ -40,7 +40,14 @@ export async function upgradeLegacySettingsSecrets(row: Settings): Promise<void>
         data: { [field]: encryptSettingSecret(stored) },
       });
     } catch (error) {
-      console.error(`Settings: failed to encrypt legacy plaintext ${field}:`, error);
+      // Prisma errors can echo query arguments (the plaintext secret): log only a safe code
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String((error as { code: unknown }).code)
+          : error instanceof Error
+            ? error.name
+            : "unknown";
+      console.error(`Settings: failed to encrypt legacy plaintext ${field} (${code})`);
     }
   }
 }

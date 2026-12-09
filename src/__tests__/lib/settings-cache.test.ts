@@ -210,6 +210,23 @@ describe("getSettingsCached: secrets at rest", () => {
     expect(errorSpy).toHaveBeenCalled();
   });
 
+  it("never logs the plaintext secret when the upgrade write fails", async () => {
+    const prismaLikeError = Object.assign(
+      new Error('Invalid invocation: where: { smtpPassword: "legacy-pass" }'),
+      { code: "P2002", meta: { args: "legacy-pass" } }
+    );
+    mockUpdateMany.mockRejectedValue(prismaLikeError);
+    mockFindFirst.mockResolvedValue({ id: 1, smtpPassword: "legacy-pass" });
+
+    await getSettingsCached();
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain("legacy-pass");
+    expect(String(errorSpy.mock.calls[0][0])).toContain("smtpPassword");
+    expect(String(errorSpy.mock.calls[0][0])).toContain("P2002");
+    expect(errorSpy.mock.calls[0]).toHaveLength(1);
+  });
+
   it("treats an undecryptable secret as unset instead of throwing", async () => {
     mockFindFirst.mockResolvedValue({
       id: 1,

@@ -49,7 +49,7 @@ export function decryptSettingSecret(field: string, stored: string | null): stri
   } catch (error) {
     console.error(
       `Settings: cannot decrypt ${field} (NEXTAUTH_SECRET changed or value corrupted), treating it as unset:`,
-      error instanceof Error ? error.message : error
+      error instanceof Error ? error.name : "unknown"
     );
     return null;
   }
