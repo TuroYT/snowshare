@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { normalizeEmail, findUserByEmail } from "@/lib/normalize-email";
+import { findUserByEmail } from "@/lib/normalize-email";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 
 export async function GET(request: NextRequest) {
@@ -15,19 +15,15 @@ export async function GET(request: NextRequest) {
     if (!rawEmail) {
       return apiError(request, ErrorCode.EMAIL_REQUIRED);
     }
-    const email = normalizeEmail(rawEmail);
+    const typed = rawEmail.trim();
 
-    // Links mailed before addresses were normalized carry the address as it was typed
-    let identifier = `email-verify:${email}`;
-    let verificationToken = await prisma.verificationToken.findUnique({
+    // Tokens are keyed by the exact address stored on the account ("BOB@x.com" and "bob@x.com" may
+    // be two accounts): the link must carry that very address, never its lowercase form
+    const address = typed;
+    const identifier = `email-verify:${address}`;
+    const verificationToken = await prisma.verificationToken.findUnique({
       where: { identifier_token: { identifier, token } },
     });
-    if (!verificationToken && rawEmail !== email) {
-      identifier = `email-verify:${rawEmail}`;
-      verificationToken = await prisma.verificationToken.findUnique({
-        where: { identifier_token: { identifier, token } },
-      });
-    }
 
     if (!verificationToken) {
       return apiError(request, ErrorCode.TOKEN_INVALID_OR_EXPIRED);
@@ -40,9 +36,10 @@ export async function GET(request: NextRequest) {
       return apiError(request, ErrorCode.TOKEN_EXPIRED);
     }
 
-    const user = await findUserByEmail(rawEmail, { select: { id: true, email: true } });
+    // Exact account of the token's address first, a single lower() match only for old links
+    const user = await findUserByEmail(address, { select: { id: true, email: true } });
     // The token vouches for one address: never verify an account holding another one
-    if (!user || user.email.toLowerCase() !== email) {
+    if (!user || user.email.toLowerCase() !== address.toLowerCase()) {
       return apiError(request, ErrorCode.USER_NOT_FOUND);
     }
 
