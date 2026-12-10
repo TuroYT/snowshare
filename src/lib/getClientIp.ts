@@ -10,16 +10,17 @@ const LOCALHOST = "127.0.0.1";
 export const CLIENT_IP_HEADER = "x-snowshare-client-ip";
 
 /**
- * Number of trusted reverse proxies in front of the app (TRUSTED_PROXY_COUNT, default 1).
+ * Number of trusted reverse proxies in front of the app (TRUSTED_PROXY_COUNT, default 0).
  *
  * Each proxy appends the address it received the request from to X-Forwarded-For, so the
  * client IP is the N-th entry counted from the right. Entries further left are supplied by
  * the client and can be forged, so they are never trusted.
- * 0 means the app is exposed directly: forwarding headers are ignored, the socket address is used.
+ * 0 (the default) means the app is exposed directly: forwarding headers are ignored, the socket
+ * address is used. Deployments behind a reverse proxy must set it to the number of proxies.
  */
 export function getTrustedProxyCount(): number {
   const parsed = Number.parseInt(process.env.TRUSTED_PROXY_COUNT || "", 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 1;
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }
 
 function normalizeIp(value: string | null | undefined): string | null {
@@ -56,9 +57,12 @@ export function resolveClientIp(sources: {
       .split(",")
       .map((entry) => entry.trim())
       .filter(Boolean);
-    const index = Math.max(0, hops.length - getTrustedProxyCount());
-    const ip = normalizeIp(hops[index]);
-    if (ip) return ip;
+    // Fewer hops than trusted proxies: the leftmost entry would be client-supplied, so skip it
+    const index = hops.length - getTrustedProxyCount();
+    if (index >= 0) {
+      const ip = normalizeIp(hops[index]);
+      if (ip) return ip;
+    }
   }
 
   return normalizeIp(sources.realIp) || normalizeIp(sources.remoteAddress) || LOCALHOST;

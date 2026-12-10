@@ -59,6 +59,8 @@ services:
       NEXTAUTH_URL: ${NEXTAUTH_URL}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
       ALLOW_SIGNUP: "true"
+      # Set to 1 (or the number of proxies) if SnowShare is behind a reverse proxy
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
     ports:
       - "3000:3000"
     volumes:
@@ -140,19 +142,19 @@ Other install methods are covered in [docs/UPGRADE.md](docs/UPGRADE.md).
 
 Four variables are required:
 
-| Variable          | Description                                       |
-| ----------------- | ------------------------------------------------- |
-| `DATABASE_URL`    | PostgreSQL connection string                      |
-| `NEXTAUTH_URL`    | Public URL of the instance                        |
-| `NEXTAUTH_SECRET` | Random secret (`openssl rand -base64 32`)         |
-| `ALLOW_SIGNUP`    | `true` or `false`, whether new users can register |
+| Variable          | Description                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`    | PostgreSQL connection string                                                                       |
+| `NEXTAUTH_URL`    | Public URL of the instance                                                                         |
+| `NEXTAUTH_SECRET` | Random secret, 32+ characters (`openssl rand -base64 32`). The server refuses to start without one |
+| `ALLOW_SIGNUP`    | `true` or `false`, whether new users can register                                                  |
 
 The rest is optional:
 
 | Variable                     | Default     | Description                                                           |
 | ---------------------------- | ----------- | --------------------------------------------------------------------- |
 | `AUTH_TRUST_HOST`            |             | Set to `true` behind a reverse proxy                                  |
-| `TRUSTED_PROXY_COUNT`        | `1`         | Number of reverse proxies in front of SnowShare                       |
+| `TRUSTED_PROXY_COUNT`        | `0`         | Number of reverse proxies in front of SnowShare (set `1` behind one)  |
 | `PORT`                       | `3000`      | Port the server listens on                                            |
 | `METRICS_TOKEN`              |             | Enables Prometheus metrics at `/api/metrics` with a Bearer token      |
 | `UPLOAD_DIR`                 | `./uploads` | Absolute path for local file storage, ignored when `S3_BUCKET` is set |
@@ -172,7 +174,7 @@ Quotas, anonymous sharing, OAuth providers, SMTP, CAPTCHA, branding and S3 can a
 
 Set `NEXTAUTH_URL` to the public HTTPS URL and add `AUTH_TRUST_HOST=true`.
 
-SnowShare needs the real client IP for quotas, rate limiting and access logs. It reads it from `X-Forwarded-For`, and `TRUSTED_PROXY_COUNT` tells it how many proxies to skip from the right. The default of `1` fits a single nginx, Traefik or Caddy. Use `2` for something like Cloudflare in front of nginx, and `0` if the app is exposed directly (forwarding headers are then ignored).
+SnowShare needs the real client IP for quotas, rate limiting and access logs. It reads it from `X-Forwarded-For`, and `TRUSTED_PROXY_COUNT` tells it how many proxies to skip from the right. The default is `0`: the app is assumed to be exposed directly, so forwarding headers are ignored and the socket address is used. **Behind a reverse proxy you must set `TRUSTED_PROXY_COUNT=1`** (single nginx, Traefik or Caddy), or `2` for something like Cloudflare in front of nginx. Without it, every visitor shares the proxy's IP for quotas and rate limiting. If a request has fewer `X-Forwarded-For` entries than `TRUSTED_PROXY_COUNT`, the header is ignored.
 
 File uploads go through `/api/tus`. If big uploads fail, check that the proxy isn't limiting the request body size (`client_max_body_size 0;` on nginx).
 

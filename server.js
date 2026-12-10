@@ -8,7 +8,20 @@ import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import cron from "node-cron";
 import { CLIENT_IP_HEADER, resolveClientIp } from "./src/lib/getClientIp.js";
+import nextEnv from "@next/env";
+import { assertSecureSecret } from "./src/lib/env-check.js";
 import { authenticateFromRequest, createTusHooks } from "./src/lib/tus-server.js";
+
+// .env files are normally loaded by Next.js later; the check below needs them now
+nextEnv.loadEnvConfig(process.cwd(), process.env.NODE_ENV !== "production");
+
+// Refuse to start with a missing, short or placeholder secret (it signs sessions, download tokens and API keys)
+try {
+  assertSecureSecret(process.env.NEXTAUTH_SECRET);
+} catch (error) {
+  console.error(`FATAL: ${error.message}`);
+  process.exit(1);
+}
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = process.env.HOSTNAME || "localhost";
