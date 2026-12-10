@@ -291,6 +291,12 @@ let providersCache: Provider[] | null = null;
 let cacheTimestamp = 0;
 const CACHE_TTL = 60000; // 1 minute
 
+/** Drops the cached OAuth providers so admin changes apply immediately (this process only). */
+export function invalidateProvidersCache() {
+  providersCache = null;
+  cacheTimestamp = 0;
+}
+
 export async function getDynamicProviders() {
   const now = Date.now();
 

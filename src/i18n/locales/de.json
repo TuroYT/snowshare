@@ -836,6 +836,8 @@
       "account_already_linked": "Konto bereits verknüpft",
       "account_linking_failed": "Kontoverknüpfung fehlgeschlagen",
       "cannot_unlink_last_account": "Das letzte Konto kann nicht getrennt werden. Behalten Sie mindestens eine Anmeldemethode.",
+      "last_admin": "Der letzte Administrator kann weder herabgestuft noch gelöscht werden. Befördern Sie zuerst einen anderen Benutzer.",
+      "last_login_method": "Der letzte aktive Anmeldeanbieter kann nicht deaktiviert werden, solange die Passwort-Anmeldung ausgeschaltet ist.",
       "token_required": "Token ist erforderlich",
       "token_invalid": "Ungültiger Token",
       "token_expired": "Token abgelaufen",

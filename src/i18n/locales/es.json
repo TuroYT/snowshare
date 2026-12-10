@@ -836,6 +836,8 @@
       "account_already_linked": "Cuenta ya vinculada",
       "account_linking_failed": "Error al vincular cuenta",
       "cannot_unlink_last_account": "No se puede desvincular la última cuenta. Conserve al menos un método de inicio de sesión.",
+      "last_admin": "No se puede degradar ni eliminar al último administrador. Promueva antes a otro usuario.",
+      "last_login_method": "No se puede desactivar el último proveedor de inicio de sesión activo mientras el inicio con contraseña esté desactivado.",
       "token_required": "Se requiere el token",
       "token_invalid": "Token inválido",
       "token_expired": "Token expirado",

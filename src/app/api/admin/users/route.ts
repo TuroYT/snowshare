@@ -11,6 +11,90 @@ import {
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 import { hashPassword } from "@/lib/security";
 import { revokePasswordResetTokens } from "@/lib/password-reset";
+import { deleteShareFiles } from "@/lib/storage";
+import { emitShareEvent } from "@/lib/webhooks";
+import type { Prisma } from "@/generated/prisma";
+
+const SERIALIZATION_RETRIES = 3;
+/** Deleting a user with thousands of shares can exceed Prisma's 5 s default. */
+const USER_TX_TIMEOUT_MS = 30_000;
+
+type AdminChange =
+  | { ok: true; deletedShares: Prisma.ShareGetPayload<{ include: { files: true } }>[] }
+  | { ok: false; reason: "NOT_FOUND" | "LAST_ADMIN" };
+
+/**
+ * Runs a transaction that counts admins before changing one. Serializable isolation makes two
+ * concurrent "remove an admin" requests conflict instead of both seeing the other admin
+ * still there; the loser is retried and then sees the up-to-date count.
+ */
+async function runAdminTransaction(
+  fn: (tx: Prisma.TransactionClient) => Promise<AdminChange>
+): Promise<AdminChange> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await prisma.$transaction(fn, {
+        isolationLevel: "Serializable" satisfies Prisma.TransactionIsolationLevel,
+        timeout: USER_TX_TIMEOUT_MS,
+      });
+    } catch (error) {
+      const conflict = (error as { code?: string } | null)?.code === "P2034";
+      if (!conflict || attempt >= SERIALIZATION_RETRIES) throw error;
+    }
+  }
+}
+
+/** True when removing the admin role from `target` would leave no administrator. */
+async function isLastAdmin(tx: Prisma.TransactionClient, userId: string): Promise<boolean> {
+  const others = await tx.user.count({ where: { isAdmin: true, id: { not: userId } } });
+  return others === 0;
+}
+
+async function demoteUser(userId: string): Promise<AdminChange> {
+  return runAdminTransaction(async (tx) => {
+    const target = await tx.user.findUnique({ where: { id: userId }, select: { isAdmin: true } });
+    if (!target) return { ok: false, reason: "NOT_FOUND" };
+    if (target.isAdmin && (await isLastAdmin(tx, userId))) {
+      return { ok: false, reason: "LAST_ADMIN" };
+    }
+    await tx.user.update({ where: { id: userId }, data: { isAdmin: false } });
+    return { ok: true, deletedShares: [] };
+  });
+}
+
+/** Deletes the user and every share they own (DB rows first; stored files are removed afterwards). */
+async function deleteUser(userId: string): Promise<AdminChange> {
+  return runAdminTransaction(async (tx) => {
+    const target = await tx.user.findUnique({ where: { id: userId }, select: { isAdmin: true } });
+    if (!target) return { ok: false, reason: "NOT_FOUND" };
+    if (target.isAdmin && (await isLastAdmin(tx, userId))) {
+      return { ok: false, reason: "LAST_ADMIN" };
+    }
+    const deletedShares = await tx.share.findMany({
+      where: { ownerId: userId },
+      include: { files: true },
+    });
+    // ShareFile and ShareAccessLog rows go with their share (onDelete: Cascade)
+    await tx.share.deleteMany({ where: { ownerId: userId } });
+    // Reverse shares and API keys cascade from the user row
+    await tx.user.delete({ where: { id: userId } });
+    return { ok: true, deletedShares };
+  });
+}
+
+/** Removes the stored files of deleted shares. Failures are logged: the DB rows are already gone. */
+async function cleanupDeletedShares(
+  shares: Prisma.ShareGetPayload<{ include: { files: true } }>[]
+) {
+  for (const share of shares) {
+    try {
+      await deleteShareFiles(share);
+    } catch (error) {
+      console.error("Error deleting files of share %s:", share.id, error);
+    }
+    void emitShareEvent("share.deleted", share);
+  }
+}
 
 export async function GET(request: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -164,17 +248,25 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (action === "demote") {
-      await prisma.user.update({
-        where: { id: userId },
-        data: { isAdmin: false },
-      });
+      const result = await demoteUser(userId);
+      if (!result.ok) {
+        return apiError(
+          request,
+          result.reason === "LAST_ADMIN" ? ErrorCode.LAST_ADMIN : ErrorCode.USER_NOT_FOUND
+        );
+      }
       return NextResponse.json({ success: true });
     }
 
     if (action === "delete") {
-      await prisma.user.delete({
-        where: { id: userId },
-      });
+      const result = await deleteUser(userId);
+      if (!result.ok) {
+        return apiError(
+          request,
+          result.reason === "LAST_ADMIN" ? ErrorCode.LAST_ADMIN : ErrorCode.USER_NOT_FOUND
+        );
+      }
+      await cleanupDeletedShares(result.deletedShares);
       return NextResponse.json({ success: true });
     }
 

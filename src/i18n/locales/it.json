@@ -836,6 +836,8 @@
       "account_already_linked": "Account già collegato",
       "account_linking_failed": "Collegamento dell'account non riuscito",
       "cannot_unlink_last_account": "Impossibile scollegare l'ultimo account. Mantieni almeno un metodo di accesso.",
+      "last_admin": "Non puoi declassare o eliminare l'ultimo amministratore. Promuovi prima un altro utente.",
+      "last_login_method": "Non puoi disattivare l'ultimo provider di accesso attivo mentre l'accesso con password è disattivato.",
       "token_required": "Il token è obbligatorio",
       "token_invalid": "Token non valido",
       "token_expired": "Token scaduto",

@@ -836,6 +836,8 @@
       "account_already_linked": "Account already linked",
       "account_linking_failed": "Account linking failed",
       "cannot_unlink_last_account": "You cannot unlink your last account. Keep at least one sign-in method.",
+      "last_admin": "You cannot demote or delete the last administrator. Promote another user first.",
+      "last_login_method": "You cannot disable the last enabled sign-in provider while password sign-in is turned off.",
       "token_required": "Token is required",
       "token_invalid": "Invalid token",
       "token_expired": "Token expired",

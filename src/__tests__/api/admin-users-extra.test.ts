@@ -153,19 +153,7 @@ describe("admin users route (extra branches)", () => {
       expect(user.update).toHaveBeenCalledWith({ where: { id: "u1" }, data: { isAdmin: true } });
     });
 
-    it("demotes a user", async () => {
-      user.update.mockResolvedValue({});
-      const res = await PATCH(req("PATCH", { userId: "u1", action: "demote" }));
-      expect(res.status).toBe(200);
-      expect(user.update).toHaveBeenCalledWith({ where: { id: "u1" }, data: { isAdmin: false } });
-    });
-
-    it("deletes a user", async () => {
-      user.delete.mockResolvedValue({});
-      const res = await PATCH(req("PATCH", { userId: "u1", action: "delete" }));
-      expect(res.status).toBe(200);
-      expect(user.delete).toHaveBeenCalledWith({ where: { id: "u1" } });
-    });
+    // Demote and delete (last-admin guard, share cleanup) are covered in admin-users-safeguards.test.ts
 
     it("rejects unknown actions", async () => {
       expect((await PATCH(req("PATCH", { userId: "u1", action: "zap" }))).status).toBe(400);

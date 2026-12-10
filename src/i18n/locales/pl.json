@@ -836,6 +836,8 @@
       "account_already_linked": "Konto już połączone",
       "account_linking_failed": "Łączenie konta nie powiodło się",
       "cannot_unlink_last_account": "Nie można odłączyć ostatniego konta. Zachowaj co najmniej jedną metodę logowania.",
+      "last_admin": "Nie można zdegradować ani usunąć ostatniego administratora. Najpierw awansuj innego użytkownika.",
+      "last_login_method": "Nie można wyłączyć ostatniego aktywnego dostawcy logowania, gdy logowanie hasłem jest wyłączone.",
       "token_required": "Token jest wymagany",
       "token_invalid": "Nieprawidłowy token",
       "token_expired": "Token wygasł",
