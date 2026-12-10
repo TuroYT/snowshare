@@ -11,6 +11,7 @@ import {
   getRetryAfter,
   rateLimitResponse,
   recordRateLimitHit,
+  refundRateLimitHit,
 } from "@/lib/rate-limit";
 
 /** Maximum recipients per request, to keep the instance SMTP from being used as a relay */
@@ -48,23 +49,40 @@ export async function POST(request: NextRequest) {
     return apiError(request, ErrorCode.TOO_MANY_RECIPIENTS, { max: MAX_RECIPIENTS });
   }
 
-  // Each recipient counts toward the per-user hourly quota
-  if (getRemainingEvents("sendEmail", session.user.id) < recipients.length) {
-    return rateLimitResponse(request, Math.max(1, getRetryAfter("sendEmail", session.user.id)));
-  }
-
   const invalidEmail = recipients.find((r: unknown) => typeof r !== "string" || !isValidEmail(r));
   if (invalidEmail !== undefined) {
     return apiError(request, ErrorCode.INVALID_EMAIL_FORMAT);
   }
 
-  const share = await prisma.share.findFirst({
-    where: {
-      slug,
-      ownerId: session.user.id,
-    },
-  });
+  // Each recipient counts toward the per-user hourly quota. The check and the reservation
+  // run with no await in between, so parallel requests cannot all pass the check first.
+  const userId = session.user.id;
+  if (getRemainingEvents("sendEmail", userId) < recipients.length) {
+    return rateLimitResponse(request, Math.max(1, getRetryAfter("sendEmail", userId)));
+  }
+  for (let i = 0; i < recipients.length; i++) {
+    recordRateLimitHit("sendEmail", userId);
+  }
+  const releaseHits = () => {
+    for (let i = 0; i < recipients.length; i++) {
+      refundRateLimitHit("sendEmail", userId);
+    }
+  };
+
+  let share;
+  try {
+    share = await prisma.share.findFirst({
+      where: {
+        slug,
+        ownerId: userId,
+      },
+    });
+  } catch (error) {
+    releaseHits();
+    throw error;
+  }
   if (!share) {
+    releaseHits();
     return apiError(request, ErrorCode.SHARE_NOT_FOUND);
   }
 
@@ -76,15 +94,19 @@ export async function POST(request: NextRequest) {
   else if (share.type === "PASTE") prefix = "p";
   const shareUrl = `${baseUrl}/${prefix}/${slug}`;
 
-  for (const _recipient of recipients) {
-    recordRateLimitHit("sendEmail", session.user.id);
-  }
-
+  // The hits stay reserved when sending fails: mails may already have left before the error
+  let sent: boolean;
   try {
-    await sendShareEmail(shareUrl, slug, recipients);
+    sent = await sendShareEmail(shareUrl, slug, recipients);
   } catch (error) {
     console.error("send-email: failed to send share email:", error);
     return apiError(request, ErrorCode.EMAIL_SEND_FAILED);
+  }
+
+  // false means SMTP is not configured: nothing was sent, so the quota is given back
+  if (!sent) {
+    releaseHits();
+    return apiError(request, ErrorCode.EMAIL_NOT_CONFIGURED);
   }
 
   return NextResponse.json({

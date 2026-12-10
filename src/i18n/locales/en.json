@@ -773,6 +773,7 @@
       "invalid_request": "Invalid request",
       "missing_data": "Required data missing",
       "invalid_json": "Invalid JSON data",
+      "invalid_max_views": "The view limit must be a whole number between 1 and 2147483647.",
       "unauthorized": "Unauthorized",
       "forbidden": "Forbidden",
       "admin_only": "Administrators only",

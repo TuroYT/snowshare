@@ -55,36 +55,50 @@ export function nodeStreamToWebStream(nodeStream: Readable): ReadableStream {
   });
 }
 
-/** Parses a single `bytes=start-end` range; null when malformed or out of bounds. */
+const RANGE_UNIT = /^bytes=/i;
+
+/**
+ * True when the Range header must be ignored and the full file sent with 200 (RFC 9110 14.2):
+ * a unit other than "bytes", or several ranges (multipart/byteranges is not supported).
+ */
+export function shouldIgnoreRange(rangeHeader: string): boolean {
+  const value = rangeHeader.trim();
+  return !RANGE_UNIT.test(value) || value.includes(",");
+}
+
+/**
+ * Parses a single `bytes=` range into inclusive byte positions.
+ *
+ * - `start-end`: end beyond the file is clamped to the last byte
+ * - `start-`: up to the last byte
+ * - `-N` (suffix): the last N bytes; N larger than the file gives the whole file
+ *
+ * Returns null when the range cannot be satisfied (start at or past the end, `-0`, empty file)
+ * or is malformed, which callers answer with 416. A multi-range header also gives null: check
+ * shouldIgnoreRange() first to serve the full file instead.
+ */
 export function parseRangeHeader(
   rangeHeader: string,
   fileSize: number
 ): { start: number; end: number } | null {
-  const parts = rangeHeader.replace(/bytes=/, "").split("-");
+  const value = rangeHeader.trim();
+  if (!RANGE_UNIT.test(value) || fileSize <= 0) return null;
 
-  if (parts.length !== 2) {
-    return null;
+  const match = /^(\d*)-(\d*)$/.exec(value.slice("bytes=".length).trim());
+  if (!match) return null;
+  const [, rawStart, rawEnd] = match;
+  const lastByte = fileSize - 1;
+
+  if (rawStart === "") {
+    if (rawEnd === "") return null;
+    const suffixLength = Number(rawEnd);
+    if (suffixLength === 0) return null;
+    return { start: Math.max(0, fileSize - suffixLength), end: lastByte };
   }
 
-  const start = Number.parseInt(parts[0], 10);
-  const end = parts[1] ? Number.parseInt(parts[1], 10) : fileSize - 1;
-
-  if (Number.isNaN(start) || Number.isNaN(end)) {
-    return null;
-  }
-
-  if (start < 0 || end < 0) {
-    return null;
-  }
-
-  if (start > end) {
-    return null;
-  }
-
-  // Byte positions are zero-indexed: the last valid one is fileSize - 1
-  if (start >= fileSize || end > fileSize - 1) {
-    return null;
-  }
+  const start = Number(rawStart);
+  const end = rawEnd === "" ? lastByte : Math.min(Number(rawEnd), lastByte);
+  if (start >= fileSize || start > end) return null;
 
   return { start, end };
 }

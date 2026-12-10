@@ -9,6 +9,7 @@ export enum ErrorCode {
   INVALID_REQUEST = "INVALID_REQUEST",
   MISSING_DATA = "MISSING_DATA",
   INVALID_JSON = "INVALID_JSON",
+  INVALID_MAX_VIEWS = "INVALID_MAX_VIEWS",
 
   // Authentication & Authorization errors
   UNAUTHORIZED = "UNAUTHORIZED",
@@ -141,13 +142,14 @@ const ERROR_STATUS_MAP: Record<ErrorCode, number> = {
   [ErrorCode.INVALID_REQUEST]: 400,
   [ErrorCode.MISSING_DATA]: 400,
   [ErrorCode.INVALID_JSON]: 400,
+  [ErrorCode.INVALID_MAX_VIEWS]: 400,
   [ErrorCode.EMAIL_PASSWORD_REQUIRED]: 400,
   [ErrorCode.EMAIL_REQUIRED]: 400,
   [ErrorCode.INVALID_EMAIL_FORMAT]: 400,
   [ErrorCode.PASSWORD_LENGTH]: 400,
   [ErrorCode.USER_ALREADY_EXISTS]: 400,
   [ErrorCode.SLUG_INVALID]: 400,
-  [ErrorCode.SLUG_ALREADY_TAKEN]: 400,
+  [ErrorCode.SLUG_ALREADY_TAKEN]: 409,
   [ErrorCode.INVALID_URL]: 400,
   [ErrorCode.INVALID_URL_FORMAT]: 400,
   [ErrorCode.URL_PROTOCOL_NOT_ALLOWED]: 400,

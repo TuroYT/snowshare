@@ -773,6 +773,7 @@
       "invalid_request": "Requête invalide",
       "missing_data": "Données requises manquantes",
       "invalid_json": "Données JSON invalides",
+      "invalid_max_views": "La limite de vues doit être un nombre entier compris entre 1 et 2147483647.",
       "unauthorized": "Non autorisé",
       "forbidden": "Accès interdit",
       "admin_only": "Action réservée aux administrateurs",

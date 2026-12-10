@@ -260,11 +260,6 @@ describe("upload-share", () => {
     it.each([
       ["5", 5],
       [7, 7],
-      ["0", null],
-      [0, null],
-      ["abc", null],
-      [-3, null],
-      [1.5, null],
       [null, null],
       [undefined, null],
     ])("parses maxViews %p as %p", async (raw, expected) => {
@@ -475,4 +470,33 @@ describe("upload-share", () => {
       expect(errorSpy).toHaveBeenCalled();
     });
   });
+});
+
+describe("upload-share maxViews validation", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFindUnique.mockResolvedValue(null);
+  });
+
+  it.each([
+    [undefined, null],
+    [null, null],
+    ["", null],
+    ["5", 5],
+    [5, 5],
+    ["2147483647", 2147483647],
+  ])("accepts %p as %p", async (raw, expected) => {
+    const options = await validateUploadOptions({ maxViews: raw }, USER);
+    expect(options.maxViews).toBe(expected);
+  });
+
+  it.each(["0", "-1", "1.5", "abc", "5abc", "2147483648", 0, -2, 1.5, 2147483648, {}, true])(
+    "rejects %p with a 400 instead of making the share unlimited",
+    async (raw) => {
+      await expect(validateUploadOptions({ maxViews: raw as never }, USER)).rejects.toMatchObject({
+        status: 400,
+        code: ErrorCode.INVALID_MAX_VIEWS,
+      });
+    }
+  );
 });

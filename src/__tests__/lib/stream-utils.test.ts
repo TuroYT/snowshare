@@ -49,7 +49,6 @@ describe("parseRangeHeader", () => {
       ["an empty string", ""],
       ["start > end", "bytes=500-100"],
       ["start out of bounds", "bytes=1000-1999"],
-      ["end exceeding fileSize - 1", "bytes=0-1000"],
       ["negative start", "bytes=-1-499"],
       ["non-numeric values", "bytes=abc-def"],
       ["too many parts", "bytes=0-499-999"],
