@@ -1,4 +1,5 @@
 import type { Account, NextAuthOptions, Profile, Session } from "next-auth";
+import type { Adapter, AdapterUser } from "next-auth/adapters";
 import type { JWT } from "next-auth/jwt";
 import { getSettingsCached } from "@/lib/settings";
 import type { Prisma } from "@/generated/prisma";
@@ -10,6 +11,7 @@ import bcrypt from "bcryptjs";
 import { Provider } from "next-auth/providers/index";
 import { providerMap } from "@/lib/providers";
 import { isProviderEmailVerified } from "@/lib/oauth-email";
+import { normalizeEmail, findUserByEmail } from "@/lib/normalize-email";
 import { cookies } from "next/headers";
 import { getClientIpFromHeaders } from "@/lib/getClientIp";
 import { getRetryAfter, recordRateLimitHit, resetRateLimit } from "@/lib/rate-limit";
@@ -287,6 +289,23 @@ async function handleExistingUserSignIn(
   return linkAccountWithToken(existingUser, account);
 }
 
+/**
+ * Prisma adapter that stores SSO users with a lowercase address and finds them whatever the case
+ * of the stored one, so a provider returning "Alice@x.com" cannot create a second account.
+ */
+function createAdapter(): Adapter {
+  const base = PrismaAdapter(prisma);
+  return {
+    ...base,
+    createUser: (data: Omit<AdapterUser, "id">) =>
+      base.createUser!({ ...data, email: normalizeEmail(data.email) }),
+    getUserByEmail: async (email) => {
+      const user = await findUserByEmail(email);
+      return user as Awaited<ReturnType<NonNullable<Adapter["getUserByEmail"]>>>;
+    },
+  };
+}
+
 let providersCache: Provider[] | null = null;
 let cacheTimestamp = 0;
 const CACHE_TTL = 60000; // 1 minute
@@ -329,15 +348,13 @@ export async function getDynamicProviders() {
             const value = req?.headers?.[name];
             return Array.isArray(value) ? value.join(",") : value;
           });
-          const limitKey = `${clientIp}:${credentials.email.toLowerCase()}`;
+          const loginEmail = normalizeEmail(credentials.email);
+          const limitKey = `${clientIp}:${loginEmail}`;
           if (getRetryAfter("login", limitKey) > 0) {
             throw new Error("TooManyAttempts");
           }
 
-          const user = await prisma.user.findUnique({
-            where: {
-              email: credentials.email,
-            },
+          const user = await findUserByEmail(credentials.email, {
             select: {
               id: true,
               email: true,
@@ -477,7 +494,7 @@ export async function getAuthOptions(): Promise<NextAuthOptions> {
   const cookiesConfig = allowIframeEmbedding ? crossSiteCookies() : undefined;
 
   return {
-    adapter: PrismaAdapter(prisma),
+    adapter: createAdapter(),
     providers,
     ...(allowIframeEmbedding && { useSecureCookies: true, cookies: cookiesConfig }),
     session: {
@@ -494,10 +511,7 @@ export async function getAuthOptions(): Promise<NextAuthOptions> {
 
         const settings = await getSettingsCached();
 
-        const existingUser = await prisma.user.findUnique({
-          where: { email: user.email },
-          include: { accounts: true },
-        });
+        const existingUser = await findUserByEmail(user.email, { include: { accounts: true } });
 
         if (existingUser) {
           return handleExistingUserSignIn(existingUser, account, settings, profile, user.email);
@@ -559,7 +573,7 @@ export async function getAuthOptions(): Promise<NextAuthOptions> {
 
 // Static options for middleware: no dynamic providers
 export const authOptions: NextAuthOptions = {
-  adapter: PrismaAdapter(prisma),
+  adapter: createAdapter(),
   providers: [],
   session: {
     strategy: "jwt",

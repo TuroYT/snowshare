@@ -5,6 +5,7 @@
 const mockPrisma = {
   settings: { findFirst: jest.fn() },
   user: { findUnique: jest.fn(), updateMany: jest.fn() },
+  $queryRaw: jest.fn(),
   oAuthProvider: { findMany: jest.fn() },
 };
 jest.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
@@ -28,7 +29,8 @@ async function getAuthorize(): Promise<Authorize> {
 }
 
 const SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
-const req = { headers: { "x-forwarded-for": "10.0.0.1" } };
+// Header set by server.js: the resolved IP does not depend on TRUSTED_PROXY_COUNT
+const req = { headers: { "x-snowshare-client-ip": "10.0.0.1" } };
 
 describe("credentials authorize with TOTP", () => {
   let authorize: Authorize;
@@ -44,6 +46,7 @@ describe("credentials authorize with TOTP", () => {
     jest.clearAllMocks();
     mockPrisma.user.updateMany.mockResolvedValue({ count: 1 });
     resetRateLimit("login", "10.0.0.1:a@b.c");
+    mockPrisma.$queryRaw.mockResolvedValue([]);
     mockPrisma.user.findUnique.mockResolvedValue({
       id: "u1",
       email: "a@b.c",
@@ -107,5 +110,13 @@ describe("credentials authorize with TOTP", () => {
 
     expect(getRemainingEvents("login", "203.0.113.7:a@b.c")).toBe(9);
     expect(getRemainingEvents("login", "10.9.9.9:a@b.c")).toBe(10);
+  });
+
+  it("finds the account whatever the case typed, and throttles all cases under one key", async () => {
+    resetRateLimit("login", "10.0.0.1:a@b.c");
+    await expect(authorize({ email: "  A@B.C ", password: "nope" }, req)).resolves.toBeNull();
+
+    expect(mockPrisma.user.findUnique.mock.calls[0][0].where).toEqual({ email: "A@B.C" });
+    expect(getRemainingEvents("login", "10.0.0.1:a@b.c")).toBe(9);
   });
 });

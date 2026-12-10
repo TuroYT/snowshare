@@ -3,6 +3,7 @@ import { getSettingsCached } from "@/lib/settings";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { normalizeEmail, isEmailTaken } from "@/lib/normalize-email";
 import { hashPassword, verifyPassword } from "@/lib/security";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 import {
@@ -79,20 +80,18 @@ async function checkCurrentPassword(
 /** Validates and applies an email change. Returns whether verification is needed, or an error response. */
 async function applyEmailChange(
   request: NextRequest,
-  email: unknown,
+  userId: string,
+  rawEmail: unknown,
   hasPassword: boolean,
   updateData: ProfileUpdateData
 ): Promise<boolean | NextResponse> {
+  const email = typeof rawEmail === "string" ? normalizeEmail(rawEmail) : rawEmail;
   if (typeof email !== "string" || !isValidEmail(email)) {
     return apiError(request, ErrorCode.INVALID_EMAIL_FORMAT);
   }
 
-  const existingUser = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true },
-  });
-
-  if (existingUser) {
+  // Another account in any case; the user's own row may differ from the new address by case only
+  if (await isEmailTaken(email, userId)) {
     return apiError(request, ErrorCode.USER_ALREADY_EXISTS);
   }
 
@@ -233,7 +232,12 @@ async function saveProfileUpdate(
   return userUpdate;
 }
 
-type ProfileUser = { email: string | null; password: string | null; mustChangePassword: boolean };
+type ProfileUser = {
+  id: string;
+  email: string | null;
+  password: string | null;
+  mustChangePassword: boolean;
+};
 
 /**
  * Validates the request body and builds the update. Returns an error response when a field is
@@ -266,7 +270,8 @@ async function prepareProfileUpdate(
   if (typeof notifyOnAccess === "boolean") updateData.notifyOnAccess = notifyOnAccess;
 
   // Password-based accounts must re-authenticate before changing email or password
-  const emailChanged = email !== undefined && email !== user.email;
+  const emailChanged =
+    email !== undefined && (typeof email !== "string" || normalizeEmail(email) !== user.email);
   const credentialChange = emailChanged || !!newPassword;
   if (credentialChange) {
     const reauthError = await reauthenticate(request, currentPassword, user.password);
@@ -275,7 +280,13 @@ async function prepareProfileUpdate(
 
   let needsEmailVerification = false;
   if (emailChanged) {
-    const emailResult = await applyEmailChange(request, email, !!user.password, updateData);
+    const emailResult = await applyEmailChange(
+      request,
+      user.id,
+      email,
+      !!user.password,
+      updateData
+    );
     if (emailResult instanceof NextResponse) return emailResult;
     needsEmailVerification = emailResult;
   }

@@ -9,6 +9,7 @@ type MockPrisma = {
   verificationToken: { findFirst: jest.Mock; delete: jest.Mock };
   oAuthProvider: { findMany: jest.Mock; findUnique: jest.Mock };
   $transaction: jest.Mock;
+  $queryRaw: jest.Mock;
 };
 
 const mockPrisma: MockPrisma = {
@@ -17,6 +18,7 @@ const mockPrisma: MockPrisma = {
   account: { create: jest.fn(), findFirst: jest.fn() },
   verificationToken: { findFirst: jest.fn(), delete: jest.fn() },
   oAuthProvider: { findMany: jest.fn(), findUnique: jest.fn() },
+  $queryRaw: jest.fn().mockResolvedValue([]),
   $transaction: jest.fn((fn: (tx: MockPrisma) => Promise<unknown>) => fn(mockPrisma)),
 };
 
@@ -49,6 +51,109 @@ const mockAccount = {
   id_token: undefined,
   session_state: undefined,
 };
+
+describe("SSO e-mail case", () => {
+  const signInWith = async (email: string) => {
+    const options = await getAuthOptions();
+    return options.callbacks!.signIn!({
+      user: { ...mockUser, email },
+      account: mockAccount,
+      profile: undefined,
+      email: undefined,
+      credentials: undefined,
+    });
+  };
+  const linked = {
+    id: "u1",
+    email: "user@example.com",
+    accounts: [{ provider: "azure-ad", providerAccountId: "aad-123" }],
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (prisma.settings.findFirst as jest.Mock).mockResolvedValue({ allowSignin: true });
+    (prisma.oAuthProvider.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.oAuthProvider.findUnique as jest.Mock).mockResolvedValue({ tenantId: "common" });
+    (prisma.user.findUnique as jest.Mock).mockReset().mockResolvedValue(null);
+    (prisma.$queryRaw as jest.Mock).mockReset().mockResolvedValue([]);
+  });
+
+  it("tries the address as typed first, then the normalized one", async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce(linked);
+    expect(await signInWith("User@Example.COM")).toBe(true);
+    expect((prisma.user.findUnique as jest.Mock).mock.calls.map((c) => c[0].where)).toEqual([
+      { email: "User@Example.COM" },
+      { email: "user@example.com" },
+    ]);
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("falls back to a single lower() match for a legacy mixed-case row", async () => {
+    (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([{ id: "u1" }]);
+    (prisma.user.findUnique as jest.Mock)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...linked, email: "User@Example.com" });
+    expect(await signInWith("USER@example.com")).toBe(true);
+    expect((prisma.user.findUnique as jest.Mock).mock.calls[2][0].where).toEqual({ id: "u1" });
+  });
+
+  it("never matches an address with wildcard characters", async () => {
+    await signInWith("%@example.com");
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+
+    // "_" is a legal address character: bound as a value, matched by equality only
+    await signInWith("_ser@example.com");
+    expect((prisma.user.findUnique as jest.Mock).mock.calls[0][0].where).toEqual({
+      email: "_ser@example.com",
+    });
+    expect((prisma.$queryRaw as jest.Mock).mock.calls[0].slice(1)).toEqual(["_ser@example.com"]);
+  });
+
+  it("creates new SSO users with a lowercase address", async () => {
+    (prisma as unknown as { user: { create: jest.Mock } }).user.create = jest
+      .fn()
+      .mockResolvedValue({ id: "n1", email: "new@example.com", emailVerified: null });
+    const options = await getAuthOptions();
+    await options.adapter!.createUser!({
+      email: "New@Example.COM",
+      emailVerified: null,
+      name: "New",
+    } as never);
+
+    const data = (prisma.user as unknown as { create: jest.Mock }).create.mock.calls[0][0].data;
+    expect(data.email).toBe("new@example.com");
+  });
+
+  it("finds an existing user through the adapter, trying the typed address first", async () => {
+    (prisma.user.findUnique as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: "u1",
+      email: "legacy@x.com",
+    });
+    const options = await getAuthOptions();
+    const found = await options.adapter!.getUserByEmail!("Legacy@X.com");
+
+    expect(found).toMatchObject({ id: "u1" });
+    expect((prisma.user.findUnique as jest.Mock).mock.calls.map((c) => c[0].where)).toEqual([
+      { email: "Legacy@X.com" },
+      { email: "legacy@x.com" },
+    ]);
+  });
+
+  it("returns each of two case-variant accounts for its own address", async () => {
+    const rows: Record<string, { id: string; email: string }> = {
+      "BOB@x.com": { id: "u2", email: "BOB@x.com" },
+      "bob@x.com": { id: "u3", email: "bob@x.com" },
+    };
+    (prisma.user.findUnique as jest.Mock).mockImplementation(
+      async ({ where }: { where: { email?: string } }) => rows[where.email ?? ""] ?? null
+    );
+    const options = await getAuthOptions();
+    expect(await options.adapter!.getUserByEmail!("BOB@x.com")).toMatchObject({ id: "u2" });
+    expect(await options.adapter!.getUserByEmail!("bob@x.com")).toMatchObject({ id: "u3" });
+  });
+});
 
 describe("signIn callback - SSO auto-link", () => {
   beforeEach(() => {

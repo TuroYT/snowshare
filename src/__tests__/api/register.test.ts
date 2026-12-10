@@ -10,9 +10,9 @@ jest.mock("@/lib/prisma", () => {
   const prisma: Record<string, unknown> = {
     user: {
       count: jest.fn(),
-      findUnique: jest.fn(),
       create: jest.fn(),
     },
+    $queryRaw: jest.fn(),
     settings: {
       findFirst: jest.fn(),
     },
@@ -55,7 +55,7 @@ import { NextRequest } from "next/server";
 import { __resetAllRateLimits } from "@/lib/rate-limit";
 
 const mockUserCount = prisma.user.count as jest.Mock;
-const mockUserFindUnique = prisma.user.findUnique as jest.Mock;
+const mockUserFindUnique = prisma.$queryRaw as jest.Mock;
 const mockUserCreate = prisma.user.create as jest.Mock;
 const mockSettingsFindFirst = prisma.settings.findFirst as jest.Mock;
 const mockVerificationTokenCreate = prisma.verificationToken.create as jest.Mock;
@@ -87,7 +87,7 @@ describe("POST /api/auth/register", () => {
     jest.clearAllMocks();
     mockUserCount.mockResolvedValue(0);
     mockSettingsFindFirst.mockResolvedValue(baseSettings);
-    mockUserFindUnique.mockResolvedValue(null);
+    mockUserFindUnique.mockResolvedValue([]);
     mockUserCreate.mockResolvedValue({
       id: "user-1",
       email: "user@example.com",
@@ -239,7 +239,7 @@ describe("POST /api/auth/register", () => {
     });
 
     it("should reject registration for an already existing email", async () => {
-      mockUserFindUnique.mockResolvedValue({ id: "existing-user", email: "user@example.com" });
+      mockUserFindUnique.mockResolvedValue([{ id: "existing-user" }]);
 
       const req = makeRequest({ email: "user@example.com", password: "password123" });
       const response = await POST(req);
@@ -477,7 +477,7 @@ describe("POST /api/auth/register — rate limiting", () => {
     __resetAllRateLimits();
     mockUserCount.mockResolvedValue(1);
     mockSettingsFindFirst.mockResolvedValue(baseSettings);
-    mockUserFindUnique.mockResolvedValue(null);
+    mockUserFindUnique.mockResolvedValue([]);
     mockUserCreate.mockResolvedValue({ id: "u", email: "a@example.com" });
   });
 
@@ -490,5 +490,58 @@ describe("POST /api/auth/register — rate limiting", () => {
     const limited = await POST(makeRequest(body));
     expect(limited.status).toBe(429);
     expect(limited.headers.get("Retry-After")).toBeTruthy();
+  });
+});
+
+describe("POST /api/auth/register: e-mail case", () => {
+  beforeEach(() => {
+    __resetAllRateLimits();
+    jest.clearAllMocks();
+    mockUserCount.mockResolvedValue(1);
+    mockSettingsFindFirst.mockResolvedValue(baseSettings);
+    mockUserFindUnique.mockResolvedValue([]);
+    mockUserCreate.mockResolvedValue({ id: "user-9", email: "mixed@example.com", isAdmin: false });
+  });
+
+  it("stores the address lowercase and trimmed", async () => {
+    const response = await POST(
+      makeRequest({ email: "  Mixed@Example.COM ", password: "password123" })
+    );
+    expect(response.status).toBe(200);
+    expect(mockUserCreate.mock.calls[0][0].data.email).toBe("mixed@example.com");
+  });
+
+  it("looks for an existing account in any case", async () => {
+    await POST(makeRequest({ email: "Mixed@Example.com", password: "password123" }));
+    const [strings, ...values] = mockUserFindUnique.mock.calls[0];
+    expect((strings as string[]).join("?")).toContain("lower(email) = ?");
+    expect(values).toEqual(["mixed@example.com"]);
+  });
+
+  it("rejects an address that exists in another case", async () => {
+    mockUserFindUnique.mockResolvedValueOnce([{ id: "legacy" }]);
+    const response = await POST(
+      makeRequest({ email: "alice@example.com", password: "password123" })
+    );
+    expect(response.status).toBe(400);
+    expect(mockUserCreate).not.toHaveBeenCalled();
+  });
+
+  it("uses the lowercase address for the verification token", async () => {
+    mockSettingsFindFirst.mockResolvedValue({
+      ...baseSettings,
+      emailVerificationRequired: true,
+      smtpEnabled: true,
+    });
+    await POST(makeRequest({ email: "Mixed@Example.com", password: "password123" }));
+    expect(mockVerificationTokenCreate.mock.calls[0][0].data.identifier).toBe(
+      "email-verify:mixed@example.com"
+    );
+  });
+
+  it("still rejects an address that is blank after trimming", async () => {
+    const response = await POST(makeRequest({ email: "   ", password: "password123" }));
+    expect(response.status).toBe(400);
+    expect(mockUserCreate).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { normalizeEmail, findUserByEmail } from "@/lib/normalize-email";
 import { isValidEmail } from "@/lib/constants";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 import { sendResetLinkEmail } from "@/lib/email";
@@ -38,7 +38,8 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => null);
-    const email = typeof body?.email === "string" ? body.email.trim() : "";
+    const typedEmail = typeof body?.email === "string" ? body.email.trim() : "";
+    const email = normalizeEmail(typedEmail);
     if (!email) {
       return apiError(request, ErrorCode.EMAIL_REQUIRED);
     }
@@ -54,7 +55,7 @@ export async function POST(request: NextRequest) {
     // One mail a minute and five an hour per address: past it, stay silent instead of answering 429 (which would
     // reveal that the address is being mailed). Earlier links stay valid, so someone spamming an
     // address can neither cancel the owner's link nor flood the mailbox.
-    const addressKey = email.toLowerCase();
+    const addressKey = email;
     if (
       getRetryAfter("passwordResetEmail", addressKey) > 0 ||
       getRetryAfter("passwordResetEmailHourly", addressKey) > 0
@@ -66,8 +67,7 @@ export async function POST(request: NextRequest) {
 
     // Passwordless (SSO-only) accounts have nothing to reset: giving them a password here
     // would change how they can sign in (and drop them from verified-email SSO auto-links).
-    const user = await prisma.user.findUnique({
-      where: { email },
+    const user = await findUserByEmail(typedEmail, {
       select: { id: true, email: true, password: true },
     });
     if (user?.password) {
