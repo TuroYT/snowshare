@@ -80,7 +80,12 @@ const FileDropZone: React.FC<FileDropZoneProps> = ({
       .then(addFiles)
       .catch((error) => {
         console.error("FileDropZone drop handling error:", error);
-        setError(t("fileshare.network_error", "Network error — could not create share"));
+        setError(
+          t(
+            "fileshare.drop_error",
+            "Could not read the dropped files. Try again or use the file picker."
+          )
+        );
       });
   };
 

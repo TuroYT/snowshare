@@ -75,4 +75,29 @@ describe("Footer", () => {
     render(<Footer />);
     expect(screen.getByText(/Powered by/i)).toBeInTheDocument();
   });
+
+  it("renders only http(s) custom links and drops other schemes", async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        links: [
+          { id: "1", name: "Docs", url: "https://docs.example.com" },
+          { id: "2", name: "Plain", url: "http://plain.example.com" },
+          { id: "3", name: "Evil", url: "javascript:alert(1)" },
+          { id: "4", name: "Data", url: "data:text/html,hi" },
+          { id: "5", name: "Broken", url: "not a url" },
+        ],
+      }),
+    }) as jest.Mock;
+    render(<Footer />);
+
+    expect(await screen.findByRole("link", { name: "Docs" })).toHaveAttribute(
+      "href",
+      "https://docs.example.com"
+    );
+    expect(screen.getByRole("link", { name: "Plain" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Evil" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Data" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Broken" })).not.toBeInTheDocument();
+  });
 });

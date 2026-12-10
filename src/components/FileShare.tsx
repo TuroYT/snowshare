@@ -41,6 +41,8 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
   const [files, setFiles] = useState<FileWithPath[]>([]);
   const [note, setNote] = useState("");
   const progressRef = useRef<UploadProgressHandle>(null);
+  // Bulk share created by a partly failed upload: a retry adds the remaining files to it
+  const bulkShareRef = useRef<{ shareId: string; slug: string; added: number } | null>(null);
 
   const {
     isAuthenticated,
@@ -149,6 +151,8 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
       setSuccessSummary(fullSummary);
     }
     setFiles([]);
+    setNote("");
+    bulkShareRef.current = null;
     resetAfterSuccess();
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -216,7 +220,8 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
     try {
       const baseMetadata = buildBaseMetadata();
 
-      if (files.length === 1) {
+      // A single remaining file after a partial failure still joins the existing bulk share
+      if (files.length === 1 && !bulkShareRef.current) {
         const file = files[0].file;
 
         const metadata = {
@@ -258,8 +263,11 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
           },
         });
       } else {
-        let shareSlug: string | null = null;
-        let shareId: string | null = null;
+        // On a retry, files already stored under the share are not part of `files` any more
+        const alreadyAdded = bulkShareRef.current?.added ?? 0;
+        const totalCount = alreadyAdded + files.length;
+        let shareSlug: string | null = bulkShareRef.current?.slug ?? null;
+        let shareId: string | null = bulkShareRef.current?.shareId ?? null;
 
         const uploadNextFile = async (index: number): Promise<void> => {
           if (index >= files.length) {
@@ -299,8 +307,10 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
             networkErrorMessage,
             onProgress: (bytesUploaded) => {
               const overallProgress = bytesUploadedSoFar + bytesUploaded;
-              const percent = Math.round((overallProgress / totalSize) * 100);
-              progressRef.current?.setProgress(Math.min(percent, 100));
+              if (totalSize > 0) {
+                const percent = Math.round((overallProgress / totalSize) * 100);
+                progressRef.current?.setProgress(Math.min(percent, 100));
+              }
             },
             onAfterResponse: (headers) => {
               if (headers.shareSlug) {
@@ -321,17 +331,18 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
               fileErrored = true;
               const fileError = `${t("fileshare.file", "File")} ${index + 1}: ${message}`;
               setLoading(false);
-              if (!shareSlug) {
+              if (!shareSlug || !shareId) {
                 setError(fileError);
                 return;
               }
+              bulkShareRef.current = { shareId, slug: shareSlug, added: alreadyAdded + index };
               // Files before this one are already stored under the share link: keep that link
               // and leave only the files still to send selected, so a retry does not duplicate them.
               setError(
                 `${fileError} ${t(
                   "fileshare.partial_share",
                   "{{added}} of {{total}} files were added to the share link. Retry to send the remaining files.",
-                  { added: index, total: files.length }
+                  { added: alreadyAdded + index, total: totalCount }
                 )}`
               );
               setSuccess(`${window.location.origin}/f/${shareSlug}`);
