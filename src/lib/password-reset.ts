@@ -68,6 +68,15 @@ export async function isPasswordResetTokenValid(rawToken: string): Promise<boole
 }
 
 /**
+ * Deletes every API key of a user. Returns the pending query, like revokePasswordResetTokens, so
+ * it runs in the same transaction as a password change: keys issued under the old password do not
+ * survive it.
+ */
+export function revokeUserApiKeys(userId: string) {
+  return prisma.apiKey.deleteMany({ where: { userId } });
+}
+
+/**
  * Deletes every outstanding reset token of a user. Returns the pending query so a caller can run
  * it in the same `prisma.$transaction([...])` as the change that makes the links obsolete (a
  * password or e-mail change): a failure then leaves both untouched, and a link cannot be used

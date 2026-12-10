@@ -999,6 +999,7 @@
     "enable": "Turn on",
     "disable": "Turn off",
     "code_label": "Authentication code",
+    "password_label": "Current password",
     "error": "Could not update two-factor authentication. Try again."
   },
   "api_docs": {

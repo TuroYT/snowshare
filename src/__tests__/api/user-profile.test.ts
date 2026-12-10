@@ -16,6 +16,7 @@ jest.mock("@/lib/prisma", () => ({
       create: jest.fn(),
       deleteMany: jest.fn(),
     },
+    apiKey: { deleteMany: jest.fn() },
     // Batched writes run together (array form)
     $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   },
@@ -59,6 +60,7 @@ const mockFindUnique = prisma.user.findUnique as jest.Mock;
 const mockUpdate = prisma.user.update as jest.Mock;
 const mockTokenCreate = prisma.verificationToken.create as jest.Mock;
 const mockTokenDeleteMany = prisma.verificationToken.deleteMany as jest.Mock;
+const mockApiKeyDeleteMany = prisma.apiKey.deleteMany as jest.Mock;
 const mockGetSession = getServerSession as jest.Mock;
 const mockGetSettings = getSettingsCached as jest.Mock;
 const mockVerifyPassword = verifyPassword as jest.Mock;
@@ -97,6 +99,7 @@ describe("/api/user/profile", () => {
     mockFindUnique.mockResolvedValue(passwordUser);
     mockUpdate.mockResolvedValue(updatedUser);
     mockTokenDeleteMany.mockResolvedValue({ count: 0 });
+    mockApiKeyDeleteMany.mockResolvedValue({ count: 0 });
     (prisma.$transaction as jest.Mock).mockImplementation((ops: Promise<unknown>[]) =>
       Promise.all(ops)
     );
@@ -327,6 +330,23 @@ describe("/api/user/profile", () => {
         });
         // Both writes go through one transaction
         expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      });
+
+      it("revokes every API key of the user in the same transaction as the password", async () => {
+        await PATCH(makeRequest({ newPassword: "newpassword123", currentPassword: "old" }));
+        expect(mockApiKeyDeleteMany).toHaveBeenCalledWith({ where: { userId: "user-1" } });
+        expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      });
+
+      it("keeps API keys when only the e-mail changes", async () => {
+        mockFindUnique.mockResolvedValueOnce(passwordUser).mockResolvedValueOnce(null);
+        await PATCH(makeRequest({ email: "new@example.com", currentPassword: "pw" }));
+        expect(mockApiKeyDeleteMany).not.toHaveBeenCalled();
+      });
+
+      it("keeps API keys when the new password is refused", async () => {
+        await PATCH(makeRequest({ newPassword: "x", currentPassword: "old" }));
+        expect(mockApiKeyDeleteMany).not.toHaveBeenCalled();
       });
 
       it("drops pending reset links when the e-mail changes (they went to the old address)", async () => {

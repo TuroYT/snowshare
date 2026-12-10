@@ -999,6 +999,7 @@
     "enable": "Activer",
     "disable": "Désactiver",
     "code_label": "Code d'authentification",
+    "password_label": "Mot de passe actuel",
     "error": "Impossible de mettre à jour l'authentification à deux facteurs. Réessayez."
   },
   "api_docs": {

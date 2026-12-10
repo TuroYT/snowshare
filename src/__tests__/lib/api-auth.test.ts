@@ -65,6 +65,33 @@ describe("authenticateApiRequest — API key auth", () => {
     expect(result.user).toEqual(MOCK_USER);
   });
 
+  it("refuses a key whose user must change their password", async () => {
+    mockApikeyFindUnique.mockResolvedValue({
+      id: "key-1",
+      expiresAt: null,
+      user: { ...MOCK_USER, mustChangePassword: true },
+    });
+
+    const result = await authenticateApiRequest(makeRequest(`Bearer ${VALID_KEY}`));
+
+    expect(result.user).toBeNull();
+    expect(result.authMethod).toBeNull();
+    expect(mockApikeyUpdate).not.toHaveBeenCalled();
+  });
+
+  it("accepts a key whose user has no pending password change, without leaking the flag", async () => {
+    mockApikeyFindUnique.mockResolvedValue({
+      id: "key-1",
+      expiresAt: null,
+      user: { ...MOCK_USER, mustChangePassword: false },
+    });
+
+    const result = await authenticateApiRequest(makeRequest(`Bearer ${VALID_KEY}`));
+
+    expect(result.authMethod).toBe("apikey");
+    expect(result.user).toEqual(MOCK_USER);
+  });
+
   it("looks up the key by its deterministic HMAC-SHA256 hash", async () => {
     mockApikeyFindUnique.mockResolvedValue(null);
     const expectedHash = createHmac("sha256", "test-nextauth-secret")
