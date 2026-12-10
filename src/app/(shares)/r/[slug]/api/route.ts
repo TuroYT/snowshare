@@ -27,6 +27,7 @@ import {
   storeBulkFiles,
   uploadErrorResponse,
   UploadError,
+  withIpQuota,
 } from "@/lib/upload-share";
 import {
   claimReverseShareSlot,
@@ -118,12 +119,17 @@ export async function POST(request: NextRequest, { params }: Params) {
     const noteBody = message ? `\n\n${message}` : "";
     const note = `${rs.name}${noteBody}`.slice(0, MAX_NOTE_LENGTH);
 
-    const share = await createFileShareRecord(
-      { slug: null, passwordHash: null, expiresAt: null, maxViews: null, note },
-      { clientIp, userId: rs.ownerId, isAuthenticated: true },
-      { isBulk: true }
-    );
-    await storeBulkFiles(share.id, entries);
+    const totalSize = files.reduce((sum, file) => sum + file.size, 0);
+    // Re-check the sender's IP quota now that the bytes are here (parallel sends share it)
+    const share = await withIpQuota(clientIp, false, totalSize, async () => {
+      const created = await createFileShareRecord(
+        { slug: null, passwordHash: null, expiresAt: null, maxViews: null, note },
+        { clientIp, userId: rs.ownerId, isAuthenticated: true },
+        { isBulk: true }
+      );
+      await storeBulkFiles(created.id, entries);
+      return created;
+    });
     void emitShareEvent("share.created", share);
 
     return NextResponse.json({ data: { fileCount: files.length } }, { status: 201 });

@@ -10,6 +10,7 @@ import type { NextRequest } from "next/server";
 import { apiErrorWithStatus, ErrorCode, internalError, type ErrorParams } from "@/lib/api-errors";
 import { MultipartError, type ReceivedFile } from "@/lib/multipart-upload";
 import { generateSafeFilename } from "@/lib/files";
+import { getUploadLimits } from "@/lib/quota-shared";
 import { getMimeType } from "@/lib/mime-types";
 import { getUploadDir, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/constants";
 import { getSettingsCached } from "@/lib/settings";
@@ -175,6 +176,50 @@ export async function resolveUploadOptions(
 ): Promise<ResolvedUploadOptions> {
   const { password, ...options } = await validateUploadOptions(raw, context, validation);
   return { ...options, passwordHash: password ? await hashPassword(password) : null };
+}
+
+/** Per-IP chain of pending quota checks (shared by all route bundles of the process). */
+function quotaLocks(): Map<string, Promise<void>> {
+  const store = globalThis as { __snowshareQuotaLocks?: Map<string, Promise<void>> };
+  store.__snowshareQuotaLocks ??= new Map();
+  return store.__snowshareQuotaLocks;
+}
+
+/**
+ * Runs `create` (which must make the uploaded bytes count towards the IP quota, e.g. by
+ * creating the share) only if `bytes` still fit in the IP quota.
+ *
+ * The quota is re-read after the bytes were received: parallel uploads that each fitted when
+ * they started are rejected once the earlier ones are recorded. Checks for the same IP are
+ * serialized so two uploads cannot both pass the check before either one is recorded.
+ * Throws UploadError(429, IP_QUOTA_EXCEEDED) otherwise; the caller deletes the stored bytes.
+ */
+export async function withIpQuota<T>(
+  clientIp: string,
+  isAuthenticated: boolean,
+  bytes: number,
+  create: () => Promise<T>
+): Promise<T> {
+  const locks = quotaLocks();
+  const previous = locks.get(clientIp) ?? Promise.resolve();
+  let release!: () => void;
+  const mine = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => mine);
+  locks.set(clientIp, tail);
+
+  await previous;
+  try {
+    const limits = await getUploadLimits(clientIp, isAuthenticated);
+    if (bytes > limits.remainingQuotaBytes) {
+      throw new UploadError(429, ErrorCode.IP_QUOTA_EXCEEDED, { quota: limits.ipQuotaMB });
+    }
+    return await create();
+  } finally {
+    release();
+    if (locks.get(clientIp) === tail) locks.delete(clientIp);
+  }
 }
 
 /**

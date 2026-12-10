@@ -114,14 +114,4 @@ export async function createZipStream(
   return archive;
 }
 
-export function validateFilePath(filePath: string): boolean {
-  if (!filePath) return false;
-  if (filePath.includes("..")) return false;
-  if (filePath.includes("\\")) return false;
-  if (path.isAbsolute(filePath)) return false;
-  return true;
-}
-
-export function normalizeRelativePath(relativePath: string): string {
-  return relativePath.replaceAll("\\", "/").replace(/^\/+/, "").replaceAll(/\.\.+/g, ".");
-}
+export { normalizeRelativePath, validateFilePath } from "@/lib/relative-path";
