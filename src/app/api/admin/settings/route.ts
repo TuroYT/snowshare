@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 import type { Settings } from "@/generated/prisma";
 import { isValidWebhookUrl } from "@/lib/webhooks";
+import { encryptSettingSecret } from "@/lib/settings-secrets";
 
 type SettingsInput = Record<string, unknown>;
 
@@ -45,8 +46,9 @@ function maskedSecret<K extends keyof Settings>(
   key: K
 ): Settings[K] {
   const val = data[key];
-  if (val !== undefined && val !== SECRET_MASK) return ((val as string) || null) as Settings[K];
-  return current[key];
+  // Unchanged (mask or absent): keep the stored value as is. A new value is stored encrypted.
+  if (typeof val !== "string" || val === SECRET_MASK) return current[key];
+  return encryptSettingSecret(val) as Settings[K];
 }
 
 const DEFAULT_TERMS = `# Terms of Use
