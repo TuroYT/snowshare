@@ -198,13 +198,12 @@ describe("shares service (extra branches)", () => {
       });
     });
 
-    it("stores null size and max views when not provided or invalid", async () => {
+    it("stores null size and max views when not provided", async () => {
       await createFileShare({
         filename: "a",
         filePath: "p",
         context: authed,
         slug: "my-slug",
-        maxViews: -1,
       });
       expect(mockCreate.mock.calls[0][0].data).toMatchObject({
         size: null,

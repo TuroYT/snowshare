@@ -19,6 +19,8 @@ import {
   MAX_ANON_EXPIRY_DAYS,
 } from "@/lib/security";
 import { ErrorCode } from "@/lib/api-errors";
+import { parseMaxViews } from "@/lib/max-views";
+import { isUniqueConstraintError } from "@/lib/prisma-errors";
 import { NextRequest } from "next/server";
 import type { pasteType, Share } from "@/generated/prisma";
 
@@ -132,8 +134,36 @@ async function generateUniqueSlug(): Promise<string> {
   );
 }
 
-function parseMaxViews(maxViews: number | undefined): number | null {
-  return maxViews && Number.isInteger(maxViews) && maxViews > 0 ? maxViews : null;
+/** Rejects a view limit that is not a positive integer up to the INT4 maximum. */
+function validateMaxViews(maxViews: unknown): ShareError | null {
+  return parseMaxViews(maxViews).valid ? null : { errorCode: ErrorCode.INVALID_MAX_VIEWS };
+}
+
+/** The validated limit (null for no limit); call validateMaxViews first. */
+function resolveMaxViews(maxViews: unknown): number | null {
+  const parsed = parseMaxViews(maxViews);
+  return parsed.valid ? parsed.value : null;
+}
+
+/** Rejects non-string slug/password (JSON bodies are not type-checked by the routes). */
+function validateOptionalStrings(slug: unknown, password: unknown): ShareError | null {
+  if (slug != null && typeof slug !== "string") return { errorCode: ErrorCode.SLUG_INVALID };
+  if (password != null && typeof password !== "string") {
+    return { errorCode: ErrorCode.INVALID_REQUEST };
+  }
+  return null;
+}
+
+/** Creates the row; a slug taken between the availability check and the insert is reported. */
+async function createShareRow(
+  data: Parameters<typeof prisma.share.create>[0]["data"]
+): Promise<ShareCreationResult> {
+  try {
+    return { share: await prisma.share.create({ data }) };
+  } catch (error) {
+    if (isUniqueConstraintError(error)) return { errorCode: ErrorCode.SLUG_ALREADY_TAKEN };
+    throw error;
+  }
 }
 
 export interface CreateLinkShareParams {
@@ -142,7 +172,8 @@ export interface CreateLinkShareParams {
   expiresAt?: Date;
   slug?: string;
   password?: string;
-  maxViews?: number;
+  /** Positive integer or numeric string; anything else is rejected with INVALID_MAX_VIEWS */
+  maxViews?: unknown;
 }
 
 export async function createLinkShare(params: CreateLinkShareParams): Promise<ShareCreationResult> {
@@ -154,8 +185,14 @@ export async function createLinkShare(params: CreateLinkShareParams): Promise<Sh
     return { errorCode: ErrorCode.INVALID_URL };
   }
 
+  const typeError = validateOptionalStrings(slug, password);
+  if (typeError) return typeError;
+
   const slugError = await validateRequestedSlug(slug);
   if (slugError) return slugError;
+
+  const maxViewsError = validateMaxViews(maxViews);
+  if (maxViewsError) return maxViewsError;
 
   const expirationError = validateExpiration(expiresAt);
   if (expirationError) return expirationError;
@@ -182,20 +219,20 @@ export async function createLinkShare(params: CreateLinkShareParams): Promise<Sh
     slug = await generateUniqueSlug();
   }
 
-  const parsedMaxViews = parseMaxViews(maxViews);
+  const parsedMaxViews = resolveMaxViews(maxViews);
 
-  const share = await prisma.share.create({
-    data: {
-      urlOriginal,
-      expiresAt,
-      slug,
-      password: password || null,
-      ownerId: context.userId,
-      type: "URL",
-      ipSource: context.ip,
-      maxViews: parsedMaxViews,
-    },
+  const created = await createShareRow({
+    urlOriginal,
+    expiresAt,
+    slug,
+    password: password || null,
+    ownerId: context.userId,
+    type: "URL",
+    ipSource: context.ip,
+    maxViews: parsedMaxViews,
   });
+  if (!created.share) return created;
+  const { share } = created;
 
   lookupIpGeolocation(context.ip);
   void emitShareEvent("share.created", share);
@@ -209,7 +246,8 @@ export interface CreatePasteShareParams {
   expiresAt?: Date;
   slug?: string;
   password?: string;
-  maxViews?: number;
+  /** Positive integer or numeric string; anything else is rejected with INVALID_MAX_VIEWS */
+  maxViews?: unknown;
 }
 
 export async function createPasteShare(
@@ -219,7 +257,7 @@ export async function createPasteShare(
   const { paste, pastelanguage } = params;
   let { slug, password } = params;
 
-  if (!paste || paste.length < 1) {
+  if (typeof paste !== "string" || paste.length < 1) {
     return { errorCode: ErrorCode.PASTE_CONTENT_EMPTY };
   }
   if (paste.length > MAX_PASTE_SIZE) {
@@ -229,12 +267,18 @@ export async function createPasteShare(
     };
   }
 
-  if (!pastelanguage || !isValidPasteLanguage(pastelanguage)) {
+  if (typeof pastelanguage !== "string" || !isValidPasteLanguage(pastelanguage)) {
     return { errorCode: ErrorCode.PASTE_LANGUAGE_INVALID };
   }
 
+  const typeError = validateOptionalStrings(slug, password);
+  if (typeError) return typeError;
+
   const slugError = await validateRequestedSlug(slug);
   if (slugError) return slugError;
+
+  const maxViewsError = validateMaxViews(maxViews);
+  if (maxViewsError) return maxViewsError;
 
   const expirationError = validateExpiration(expiresAt);
   if (expirationError) return expirationError;
@@ -261,22 +305,22 @@ export async function createPasteShare(
     slug = await generateUniqueSlug();
   }
 
-  const parsedMaxViews = parseMaxViews(maxViews);
+  const parsedMaxViews = resolveMaxViews(maxViews);
 
-  const share = await prisma.share.create({
-    data: {
-      paste: storedPaste,
-      pasteEncrypted: !!password,
-      pastelanguage: pastelanguage as pasteType,
-      expiresAt,
-      slug,
-      password: password || null,
-      ownerId: context.userId,
-      type: "PASTE",
-      ipSource: context.ip,
-      maxViews: parsedMaxViews,
-    },
+  const created = await createShareRow({
+    paste: storedPaste,
+    pasteEncrypted: !!password,
+    pastelanguage: pastelanguage as pasteType,
+    expiresAt,
+    slug,
+    password: password || null,
+    ownerId: context.userId,
+    type: "PASTE",
+    ipSource: context.ip,
+    maxViews: parsedMaxViews,
   });
+  if (!created.share) return created;
+  const { share } = created;
 
   lookupIpGeolocation(context.ip);
   void emitShareEvent("share.created", share);
@@ -292,15 +336,22 @@ export interface CreateFileShareParams {
   expiresAt?: Date;
   slug?: string;
   password?: string;
-  maxViews?: number;
+  /** Positive integer or numeric string; anything else is rejected with INVALID_MAX_VIEWS */
+  maxViews?: unknown;
 }
 
 export async function createFileShare(params: CreateFileShareParams): Promise<ShareCreationResult> {
   const { context, expiresAt, maxViews, filePath, filename: _filename } = params;
   let { slug, password } = params;
 
+  const typeError = validateOptionalStrings(slug, password);
+  if (typeError) return typeError;
+
   const slugError = await validateRequestedSlug(slug);
   if (slugError) return slugError;
+
+  const maxViewsError = validateMaxViews(maxViews);
+  if (maxViewsError) return maxViewsError;
 
   const expirationError = validateExpiration(expiresAt);
   if (expirationError) return expirationError;
@@ -329,22 +380,22 @@ export async function createFileShare(params: CreateFileShareParams): Promise<Sh
     slug = await generateUniqueSlug();
   }
 
-  const parsedMaxViews = parseMaxViews(maxViews);
+  const parsedMaxViews = resolveMaxViews(maxViews);
 
-  const share = await prisma.share.create({
-    data: {
-      filePath,
-      size: params.size != null ? BigInt(params.size) : null,
-      slug,
-      type: "FILE",
-      password: password || null,
-      expiresAt: params.expiresAt,
-      ipSource: context.ip,
-      ownerId: context.userId,
-      isBulk: false,
-      maxViews: parsedMaxViews,
-    },
+  const created = await createShareRow({
+    filePath,
+    size: params.size != null ? BigInt(params.size) : null,
+    slug,
+    type: "FILE",
+    password: password || null,
+    expiresAt: params.expiresAt,
+    ipSource: context.ip,
+    ownerId: context.userId,
+    isBulk: false,
+    maxViews: parsedMaxViews,
   });
+  if (!created.share) return created;
+  const { share } = created;
 
   lookupIpGeolocation(context.ip);
   return { share };

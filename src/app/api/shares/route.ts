@@ -5,7 +5,18 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { createLinkShare, createPasteShare, toPublicShare } from "@/lib/shares";
 import { getClientIp } from "@/lib/getClientIp";
-import { apiError, ErrorCode } from "@/lib/api-errors";
+import { isUniqueConstraintError } from "@/lib/prisma-errors";
+import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
+
+type CreateBody = Record<string, unknown>;
+
+/** Parses an optional expiration; `invalid` is set when the value is not a usable date. */
+function parseExpiresAt(raw: unknown): { date?: Date; invalid?: true } {
+  if (!raw) return {};
+  if (typeof raw !== "string" && typeof raw !== "number") return { invalid: true };
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? { invalid: true } : { date };
+}
 
 async function POST(req: NextRequest) {
   const contentType = req.headers.get("content-type") || "";
@@ -14,10 +25,26 @@ async function POST(req: NextRequest) {
     return apiError(req, ErrorCode.INVALID_REQUEST);
   }
 
+  let data: unknown;
   try {
-    const data = await req.json();
-    if (!data?.type) {
+    data = await req.json();
+  } catch (err) {
+    console.error("POST /api/shares: invalid JSON body:", err);
+    return apiError(req, ErrorCode.INVALID_JSON);
+  }
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    return apiError(req, ErrorCode.INVALID_REQUEST);
+  }
+  const body = data as CreateBody;
+
+  try {
+    if (!body.type) {
       return apiError(req, ErrorCode.SHARE_TYPE_REQUIRED);
+    }
+
+    const expiresAt = parseExpiresAt(body.expiresAt);
+    if (expiresAt.invalid) {
+      return apiError(req, ErrorCode.INVALID_REQUEST);
     }
 
     const session = await getServerSession(authOptions);
@@ -27,13 +54,18 @@ async function POST(req: NextRequest) {
       ip: getClientIp(req),
     };
 
-    switch (data.type) {
+    const { slug, password, maxViews } = body as {
+      slug?: string;
+      password?: string;
+      maxViews?: unknown;
+    };
+
+    switch (body.type) {
       case "URL": {
-        const { urlOriginal, expiresAt, slug, password, maxViews } = data;
         const result = await createLinkShare({
-          urlOriginal,
+          urlOriginal: body.urlOriginal as string,
           context,
-          expiresAt: expiresAt ? new Date(expiresAt) : undefined,
+          expiresAt: expiresAt.date,
           slug,
           password,
           maxViews,
@@ -47,13 +79,11 @@ async function POST(req: NextRequest) {
         );
       }
       case "PASTE": {
-        const { paste, pastelanguage, expiresAt, slug, password, maxViews } = data;
-        const expiresAtDate = expiresAt ? new Date(expiresAt) : undefined;
         const result = await createPasteShare({
-          paste,
-          pastelanguage,
+          paste: body.paste as string,
+          pastelanguage: body.pastelanguage as string,
           context,
-          expiresAt: expiresAtDate,
+          expiresAt: expiresAt.date,
           slug,
           password,
           maxViews,
@@ -70,8 +100,12 @@ async function POST(req: NextRequest) {
         return apiError(req, ErrorCode.SHARE_TYPE_INVALID);
     }
   } catch (err) {
-    console.error("JSON parsing error:", err);
-    return apiError(req, ErrorCode.INVALID_JSON);
+    // The slug was free when checked but taken by a concurrent request before the insert
+    if (isUniqueConstraintError(err)) {
+      return apiError(req, ErrorCode.SLUG_ALREADY_TAKEN);
+    }
+    console.error("POST /api/shares:", err);
+    return internalError(req);
   }
 }
 

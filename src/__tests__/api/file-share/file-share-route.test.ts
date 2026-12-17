@@ -76,6 +76,36 @@ describe("file share API route", () => {
     jest.restoreAllMocks();
   });
 
+  describe("POST body shape", () => {
+    it.each(["null", "42", '"text"', "[]", "true"])("returns 400 for JSON body %s", async (raw) => {
+      const res = await POST(post(raw, true), params());
+      expect(res.status).toBe(400);
+      expect(mockGetFileShare).not.toHaveBeenCalled();
+    });
+
+    it.each([123, {}, ["x"], true])("returns 400 for non-string password %p", async (password) => {
+      for (const action of ["info", "download"]) {
+        const res = await POST(post({ action, password }), params());
+        expect(res.status).toBe(400);
+      }
+      expect(mockGetFileShare).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 when the action is not a string", async () => {
+      const res = await POST(post({ action: { a: 1 } }), params());
+      expect(res.status).toBe(400);
+    });
+
+    it("still accepts a missing or null password", async () => {
+      mockGetFileShare.mockResolvedValue({ errorCode: ErrorCode.SHARE_NOT_FOUND });
+      const a = await POST(post({ action: "info" }), params());
+      const b = await POST(post({ action: "info", password: null }), params());
+      expect(a.status).toBe(404);
+      expect(b.status).toBe(404);
+      expect(mockGetFileShare).toHaveBeenCalledWith("my-slug", undefined, expect.anything());
+    });
+  });
+
   describe("POST validation", () => {
     it("returns 400 when the slug is missing", async () => {
       const res = await POST(post({ action: "info" }), params(""));

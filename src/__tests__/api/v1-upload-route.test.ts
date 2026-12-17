@@ -155,7 +155,7 @@ describe("POST /api/v1/upload", () => {
       expiresAt: new Date("2030-01-01T00:00:00.000Z"),
       slug: "my-slug",
       password: "secret123",
-      maxViews: 5,
+      maxViews: "5",
     });
     const key = mockMove.mock.calls[0][1] as string;
     expect(mockMove).toHaveBeenCalledWith(FILE.tempPath, key);
@@ -203,7 +203,7 @@ describe("POST /api/v1/upload", () => {
       params: {},
     });
     const res = await POST(makeRequest());
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(409);
     expect((await res.json()).code).toBe(ErrorCode.SLUG_ALREADY_TAKEN);
     expect(mockRemoveTemp).toHaveBeenCalledWith([FILE]);
     expect(mockMove).not.toHaveBeenCalled();

@@ -4,6 +4,7 @@ import { rateLimitResponse } from "@/lib/rate-limit";
 import { createLinkShare, createPasteShare, toPublicShare } from "@/lib/shares";
 import { getClientIp } from "@/lib/getClientIp";
 import { prisma } from "@/lib/prisma";
+import { isUniqueConstraintError } from "@/lib/prisma-errors";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 
 export async function GET(request: NextRequest) {
@@ -69,7 +70,7 @@ type CreateShareBody = {
   slug?: string;
   password?: string;
   expiresAt?: string;
-  maxViews?: number;
+  maxViews?: unknown;
 };
 
 type CommonShareOptions = Pick<
@@ -113,10 +114,21 @@ export async function POST(request: NextRequest) {
       return apiError(request, ErrorCode.INVALID_JSON);
     }
 
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      return apiError(request, ErrorCode.INVALID_REQUEST);
+    }
+
     if (body.type !== "URL" && body.type !== "PASTE") {
       return apiError(request, ErrorCode.SHARE_TYPE_INVALID);
     }
 
+    if (
+      body.expiresAt &&
+      typeof body.expiresAt !== "string" &&
+      typeof body.expiresAt !== "number"
+    ) {
+      return apiError(request, ErrorCode.INVALID_REQUEST);
+    }
     const parsedExpiresAt = body.expiresAt ? new Date(body.expiresAt) : undefined;
     if (parsedExpiresAt && Number.isNaN(parsedExpiresAt.getTime())) {
       return apiError(request, ErrorCode.INVALID_REQUEST);
@@ -127,13 +139,16 @@ export async function POST(request: NextRequest) {
       expiresAt: parsedExpiresAt,
       slug: body.slug,
       password: body.password,
-      maxViews: typeof body.maxViews === "number" ? body.maxViews : undefined,
+      maxViews: body.maxViews,
     };
 
     const outcome = await createShareFromBody(body, common);
     if (outcome.errorCode) return apiError(request, outcome.errorCode);
     return NextResponse.json({ share: toPublicShare(outcome.share!) }, { status: 201 });
   } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      return apiError(request, ErrorCode.SLUG_ALREADY_TAKEN);
+    }
     console.error("[POST /api/v1/shares]", error);
     return internalError(request);
   }
