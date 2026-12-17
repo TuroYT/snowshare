@@ -10,8 +10,9 @@ import {
   createDownloadToken,
   DOWNLOAD_TOKEN_TTL_SECONDS,
   isShareExpired,
-  verifyDownloadToken,
+  readDownloadToken,
 } from "@/lib/share-access";
+import { DOWNLOAD_GRANT_MAX_SECONDS } from "@/lib/share-constants";
 import { prisma } from "@/lib/prisma";
 import { streamStoredFile } from "@/lib/file-response";
 import { getClientIp } from "@/lib/getClientIp";
@@ -148,15 +149,20 @@ async function handleRefresh(request: NextRequest, slug: string, token: unknown)
     return apiError(request, ErrorCode.FILE_NOT_FOUND);
   }
   const clientIp = getClientIp(request);
-  if (!share.e2e || verifyDownloadToken(token, share.id, clientIp) !== "download") {
+  const claims = share.e2e ? readDownloadToken(token, share.id, clientIp) : null;
+  // The renewed token keeps the time of the original grant: one counted view cannot be
+  // stretched into unlimited access by renewing forever.
+  const grantEndsAt = claims?.grantedAt != null ? claims.grantedAt + DOWNLOAD_GRANT_MAX_SECONDS : 0;
+  const ttl = Math.min(DOWNLOAD_TOKEN_TTL_SECONDS, grantEndsAt - Math.floor(Date.now() / 1000));
+  if (claims?.purpose !== "download" || claims.grantedAt === null || ttl <= 0) {
     return apiError(request, ErrorCode.TOKEN_INVALID_OR_EXPIRED);
   }
   if (isShareExpired(share)) {
     return apiError(request, ErrorCode.SHARE_EXPIRED);
   }
   return NextResponse.json({
-    token: createDownloadToken(share.id, "download", clientIp),
-    tokenExpiresIn: DOWNLOAD_TOKEN_TTL_SECONDS,
+    token: createDownloadToken(share.id, "download", clientIp, ttl, claims.grantedAt),
+    tokenExpiresIn: ttl,
   });
 }
 

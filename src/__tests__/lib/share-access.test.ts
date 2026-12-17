@@ -17,8 +17,10 @@ import {
   consumeView,
   createDownloadToken,
   DOWNLOAD_TOKEN_TTL_SECONDS,
+  readDownloadToken,
   verifyDownloadToken,
 } from "@/lib/share-access";
+import { createHmac } from "node:crypto";
 
 const IP = "203.0.113.7";
 
@@ -71,6 +73,28 @@ describe("download tokens", () => {
     expect(verifyDownloadToken("garbage", "share-1", IP)).toBeNull();
     expect(verifyDownloadToken("download.1.sig", "share-1", IP)).toBeNull();
     expect(verifyDownloadToken(null, "share-1", IP)).toBeNull();
+    expect(verifyDownloadToken("download.1.2.3.sig", "share-1", IP)).toBeNull();
+  });
+
+  it("records the original grant time and keeps it when renewing", () => {
+    const now = Math.floor(Date.now() / 1000);
+    expect(
+      readDownloadToken(createDownloadToken("share-1", "download", IP), "share-1", IP)
+    ).toEqual({ purpose: "download", grantedAt: expect.any(Number) });
+    const renewed = createDownloadToken("share-1", "download", IP, 900, now - 3600);
+    expect(readDownloadToken(renewed, "share-1", IP)?.grantedAt).toBe(now - 3600);
+  });
+
+  it("still accepts a token issued before the grant time existed", () => {
+    // Tokens handed out by the previous version stay valid until they expire
+    const payload = `download.${Math.floor(Date.now() / 1000) + 60}`;
+    const signature = createHmac("sha256", "test-secret")
+      .update(`share-1.${payload}.${IP}`)
+      .digest("base64url");
+    expect(readDownloadToken(`${payload}.${signature}`, "share-1", IP)).toEqual({
+      purpose: "download",
+      grantedAt: null,
+    });
   });
 });
 

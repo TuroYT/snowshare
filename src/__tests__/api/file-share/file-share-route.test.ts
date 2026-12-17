@@ -42,6 +42,7 @@ import { getClientIp } from "@/lib/getClientIp";
 import { streamStoredFile } from "@/lib/file-response";
 import { logShareAccess } from "@/lib/access-log";
 import { ErrorCode } from "@/lib/api-errors";
+import { DOWNLOAD_GRANT_MAX_SECONDS } from "@/lib/share-constants";
 
 const mockGetFileShare = getFileShare as jest.Mock;
 const mockGetSize = getStorageFileSize as jest.Mock;
@@ -94,6 +95,47 @@ describe("file share API route", () => {
       expect(body.tokenExpiresIn).toBeGreaterThan(0);
       expect(mockConsumeView).not.toHaveBeenCalled();
       expect(mockGetFileShare).not.toHaveBeenCalled();
+    });
+
+    it("keeps the original grant time, so renewals stop 24 hours after the view", async () => {
+      mockFindShare.mockResolvedValue(e2eShare);
+      const ip = getClientIp(post({}));
+      const now = Math.floor(Date.now() / 1000);
+      const grantedAt = now - DOWNLOAD_GRANT_MAX_SECONDS + 60; // one minute left
+      const res = await POST(
+        post({
+          action: "refresh",
+          token: createDownloadToken("share-1", "download", ip, 900, grantedAt),
+        }),
+        params()
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.tokenExpiresIn).toBeLessThanOrEqual(60);
+      expect(body.token.split(".")[2]).toBe(String(grantedAt));
+
+      const late = createDownloadToken(
+        "share-1",
+        "download",
+        ip,
+        900,
+        now - DOWNLOAD_GRANT_MAX_SECONDS
+      );
+      const refused = await POST(post({ action: "refresh", token: late }), params());
+      expect((await refused.json()).code).toBe("TOKEN_INVALID_OR_EXPIRED");
+    });
+
+    it("refuses a legacy token without a grant time, and a tampered grant time", async () => {
+      mockFindShare.mockResolvedValue(e2eShare);
+      const token = tokenFor("download");
+      const [purpose, expiresAt, grantedAt, signature] = token.split(".");
+      for (const bad of [
+        `${purpose}.${expiresAt}.${signature}`,
+        `${purpose}.${expiresAt}.${Number(grantedAt) + 3600}.${signature}`,
+      ]) {
+        const res = await POST(post({ action: "refresh", token: bad }), params());
+        expect((await res.json()).code).toBe("TOKEN_INVALID_OR_EXPIRED");
+      }
     });
 
     it.each([

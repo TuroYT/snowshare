@@ -133,16 +133,62 @@ function sign(payload: string): string {
   return crypto.createHmac("sha256", getTokenSecret()).update(payload).digest("base64url");
 }
 
+/**
+ * Signed token `purpose.expiresAt.grantedAt.signature`. `grantedAt` is when the original grant
+ * (the counted view) happened: renewing a token keeps it, so a chain of renewals cannot outlive
+ * DOWNLOAD_GRANT_MAX_SECONDS. Tokens issued before this field existed have three parts.
+ */
 export function createDownloadToken(
   shareId: string,
   purpose: DownloadTokenPurpose,
   clientIp: string,
-  ttlSeconds = DOWNLOAD_TOKEN_TTL_SECONDS
+  ttlSeconds = DOWNLOAD_TOKEN_TTL_SECONDS,
+  grantedAt = Math.floor(Date.now() / 1000)
 ): string {
   const expiresAt = Math.floor(Date.now() / 1000) + ttlSeconds;
-  const payload = `${purpose}.${expiresAt}`;
+  const payload = `${purpose}.${expiresAt}.${grantedAt}`;
   const signature = sign(`${shareId}.${payload}.${clientIp}`);
   return `${payload}.${signature}`;
+}
+
+export interface DownloadTokenClaims {
+  purpose: DownloadTokenPurpose;
+  /** Time of the original grant (seconds), null for tokens issued before it was recorded */
+  grantedAt: number | null;
+}
+
+/**
+ * Returns the token claims when it is valid for this share and not expired, otherwise null.
+ */
+export function readDownloadToken(
+  token: string | null | undefined,
+  shareId: string,
+  clientIp: string
+): DownloadTokenClaims | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3 && parts.length !== 4) return null;
+  const signature = parts.at(-1) as string;
+  const [purpose, expiresAtRaw] = parts;
+  const grantedAtRaw = parts.length === 4 ? parts[2] : null;
+  if (purpose !== "download" && purpose !== "access") return null;
+
+  const expiresAt = Number(expiresAtRaw);
+  if (!Number.isInteger(expiresAt) || expiresAt < Math.floor(Date.now() / 1000)) return null;
+  const grantedAt = grantedAtRaw === null ? null : Number(grantedAtRaw);
+  if (grantedAt !== null && !Number.isInteger(grantedAt)) return null;
+
+  let expected: string;
+  try {
+    expected = sign(`${shareId}.${parts.slice(0, -1).join(".")}.${clientIp}`);
+  } catch (error) {
+    console.error("Download token verification failed:", error);
+    return null;
+  }
+  const a = Buffer.from(signature);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return { purpose, grantedAt };
 }
 
 /**
@@ -153,24 +199,5 @@ export function verifyDownloadToken(
   shareId: string,
   clientIp: string
 ): DownloadTokenPurpose | null {
-  if (!token) return null;
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
-  const [purpose, expiresAtRaw, signature] = parts;
-  if (purpose !== "download" && purpose !== "access") return null;
-
-  const expiresAt = Number(expiresAtRaw);
-  if (!Number.isInteger(expiresAt) || expiresAt < Math.floor(Date.now() / 1000)) return null;
-
-  let expected: string;
-  try {
-    expected = sign(`${shareId}.${purpose}.${expiresAtRaw}.${clientIp}`);
-  } catch (error) {
-    console.error("Download token verification failed:", error);
-    return null;
-  }
-  const a = Buffer.from(signature);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  return purpose;
+  return readDownloadToken(token, shareId, clientIp)?.purpose ?? null;
 }

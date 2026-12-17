@@ -21,3 +21,9 @@ export const MAX_AUTH_EXPIRY_DAYS = 365;
 
 /** Maximum paste size, in characters (10 MB) */
 export const MAX_PASTE_SIZE = 10000000;
+
+/**
+ * Longest time a "download" grant can be renewed after the view it was issued for (encrypted
+ * bulk ZIPs renew their token while the browser builds the archive).
+ */
+export const DOWNLOAD_GRANT_MAX_SECONDS = 24 * 60 * 60;
