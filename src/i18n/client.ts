@@ -43,7 +43,7 @@ export const supportedLngs = languages.map((lang) => lang.code);
 const defaultLocale = resolveDefaultLocale(supportedLngs);
 
 // Initialize with a fixed language so SSR and the initial client render match.
-// Language detection runs client-side after hydration (see NextAuthProvider).
+// Language detection runs client-side after hydration (see LanguageSync in NextAuthProvider).
 i18n.use(initReactI18next).init({
   resources,
   lng: defaultLocale,
