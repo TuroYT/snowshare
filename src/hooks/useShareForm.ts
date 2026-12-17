@@ -38,6 +38,9 @@ export function useShareForm(options: UseShareFormOptions = {}) {
   const [success, setSuccess] = useState<string | null>(null);
   const [successSlug, setSuccessSlug] = useState<string>("");
   const [successSummary, setSuccessSummary] = useState("");
+  // End-to-end encryption: the choice for the next share, and whether the shown one used it
+  const [e2e, setE2e] = useState(false);
+  const [successE2e, setSuccessE2e] = useState(false);
 
   // Refs let the keydown listener be registered once instead of on every render
   const canSubmitRef = useRef(options.canSubmit);
@@ -81,6 +84,7 @@ export function useShareForm(options: UseShareFormOptions = {}) {
     setSuccess(null);
     setSuccessSlug("");
     setSuccessSummary("");
+    setSuccessE2e(false);
   };
 
   return {
@@ -111,6 +115,10 @@ export function useShareForm(options: UseShareFormOptions = {}) {
     setSuccessSlug,
     successSummary,
     setSuccessSummary,
+    e2e,
+    setE2e,
+    successE2e,
+    setSuccessE2e,
     clearSuccess,
     computeExpiresAt,
     resetAfterSuccess,

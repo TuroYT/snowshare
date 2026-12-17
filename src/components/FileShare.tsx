@@ -23,9 +23,55 @@ import ShareError from "./shareComponents/ShareError";
 import SubmitButton from "./shareComponents/SubmitButton";
 import FileDropZone from "./shareComponents/FileDropZone";
 import UploadProgress, { type UploadProgressHandle } from "./shareComponents/UploadProgress";
+import E2eToggle from "./shareComponents/E2eToggle";
+import {
+  EncryptedFile,
+  encryptedSize,
+  encryptJson,
+  generateE2eKey,
+  withKeyFragment,
+  type E2eKey,
+} from "@/lib/client/e2e-crypto";
+import type { E2eFileMeta, E2eShareMeta } from "@/lib/client/e2e-share";
+import { E2E_UPLOAD_META_BUDGET, e2eTextLength } from "@/lib/e2e-format";
 
 const MAX_DAYS_ANON = MAX_ANON_EXPIRY_DAYS;
 const MAX_NOTE_LENGTH = 2000;
+/** Stands for EncryptedFile.headerId (16 bytes in base64url) when measuring metadata */
+const HEADER_ID_PLACEHOLDER = "x".repeat(22);
+
+function encryptedJsonLength(value: unknown): number {
+  return e2eTextLength(new TextEncoder().encode(JSON.stringify(value)).length);
+}
+
+/**
+ * Whether the encrypted note and names of every upload request fit in its headers. Checked
+ * before anything is sent, so a long note does not fail halfway through a bulk upload.
+ */
+function e2eMetadataFits(
+  note: string,
+  files: { file: File; relativePath: string }[],
+  single: boolean
+): boolean {
+  const fileMeta = (entry: { file: File; relativePath?: string }): E2eFileMeta => ({
+    n: entry.file.name,
+    ...(entry.relativePath !== undefined ? { p: entry.relativePath } : {}),
+    m: entry.file.type || "application/octet-stream",
+    s: entry.file.size,
+    h: HEADER_ID_PLACEHOLDER,
+  });
+  const noteOnly: E2eShareMeta = { note: note || null };
+  if (single) {
+    return (
+      encryptedJsonLength({ ...noteOnly, file: fileMeta({ file: files[0].file }) }) <=
+      E2E_UPLOAD_META_BUDGET
+    );
+  }
+  const shareLength = encryptedJsonLength(noteOnly);
+  return files.every(
+    (entry) => shareLength + encryptedJsonLength(fileMeta(entry)) <= E2E_UPLOAD_META_BUDGET
+  );
+}
 
 interface FileShareProps {
   initialFiles?: File[];
@@ -41,8 +87,14 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
   const [files, setFiles] = useState<FileWithPath[]>([]);
   const [note, setNote] = useState("");
   const progressRef = useRef<UploadProgressHandle>(null);
-  // Bulk share created by a partly failed upload: a retry adds the remaining files to it
-  const bulkShareRef = useRef<{ shareId: string; slug: string; added: number } | null>(null);
+  // Bulk share created by a partly failed upload: a retry adds the remaining files to it (with
+  // the same key when it is end-to-end encrypted)
+  const bulkShareRef = useRef<{
+    shareId: string;
+    slug: string;
+    added: number;
+    e2eKey: E2eKey | null;
+  } | null>(null);
 
   const {
     isAuthenticated,
@@ -77,6 +129,10 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
     setSuccessSlug,
     successSummary,
     setSuccessSummary,
+    e2e,
+    setE2e,
+    successE2e,
+    setSuccessE2e,
     clearSuccess,
     computeExpiresAt,
     resetAfterSuccess,
@@ -108,8 +164,11 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
     return formatBytes(bytes, useGiB);
   };
 
+  // Encryption adds a few bytes per MiB: limits apply to what is actually stored
+  const storedSize = (size: number) => (e2e ? encryptedSize(size) : size);
+
   const validateFile = (file: File): string | null => {
-    if (file.size > maxFileSize) {
+    if (storedSize(file.size) > maxFileSize) {
       const maxValue = convertFromMB(Math.round(maxFileSize / (1024 * 1024)), useGiB);
       const unit = useGiB ? "GiB" : "MiB";
       return t("fileshare.file_too_large", "File is too large (max {{max}} {{unit}})", {
@@ -144,11 +203,17 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
       : code;
   };
 
-  const finishAndReset = (shareSlug: string | null) => {
+  const shareUrl = (shareSlug: string, key: E2eKey | null) => {
+    const url = `${window.location.origin}/f/${shareSlug}`;
+    return key ? withKeyFragment(url, key.encoded) : url;
+  };
+
+  const finishAndReset = (shareSlug: string | null, key: E2eKey | null) => {
     if (shareSlug) {
-      setSuccess(`${window.location.origin}/f/${shareSlug}`);
+      setSuccess(shareUrl(shareSlug, key));
       setSuccessSlug(shareSlug);
       setSuccessSummary(fullSummary);
+      setSuccessE2e(!!key);
     }
     setFiles([]);
     setNote("");
@@ -160,7 +225,11 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
     setLoading(false);
   };
 
-  const buildBaseMetadata = () => {
+  const buildBaseMetadata = async (
+    key: E2eKey | null,
+    singleFile: File | null,
+    singleEncrypted: EncryptedFile | null
+  ) => {
     const baseMetadata: Record<string, string> = {};
 
     const expiresAt = computeExpiresAt();
@@ -168,8 +237,25 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
 
     if (slug.trim()) baseMetadata.slug = slug.trim();
     if (password.trim()) baseMetadata.password = password.trim();
-    if (note.trim()) baseMetadata.note = note.trim().slice(0, MAX_NOTE_LENGTH);
     if (hasViewLimit) baseMetadata.maxViews = maxViews.toString();
+
+    const trimmedNote = note.trim().slice(0, MAX_NOTE_LENGTH);
+    if (key) {
+      // The note and the name of a single file travel encrypted; the server sees neither
+      const shareMeta: E2eShareMeta = { note: trimmedNote || null };
+      if (singleFile && singleEncrypted) {
+        shareMeta.file = {
+          n: singleFile.name,
+          m: singleFile.type || "application/octet-stream",
+          s: singleFile.size,
+          h: singleEncrypted.headerId,
+        };
+      }
+      baseMetadata.e2e = "1";
+      baseMetadata.e2eMeta = await encryptJson(key.key, shareMeta);
+    } else if (trimmedNote) {
+      baseMetadata.note = trimmedNote;
+    }
 
     return baseMetadata;
   };
@@ -198,7 +284,7 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
       : maxFileSizeAnon / (1024 * 1024);
     const maxTotalBytes = maxTotalMB * 1024 * 1024;
 
-    if (totalSize > maxTotalBytes) {
+    if (files.reduce((sum, f) => sum + storedSize(f.file.size), 0) > maxTotalBytes) {
       const maxValue = convertFromMB(maxTotalMB, useGiB);
       const unit = useGiB ? "GiB" : "MiB";
       setError(
@@ -218,16 +304,50 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
     );
 
     try {
-      const baseMetadata = buildBaseMetadata();
+      // A retry joins the existing bulk share, encrypted or not like its first files
+      let key: E2eKey | null;
+      try {
+        key = bulkShareRef.current
+          ? bulkShareRef.current.e2eKey
+          : e2e
+            ? await generateE2eKey()
+            : null;
+      } catch (keyError) {
+        console.error("FileShare: cannot create an encryption key:", keyError);
+        setError(t("e2e.encrypt_error", "Encryption failed in this browser."));
+        setLoading(false);
+        return;
+      }
 
       // A single remaining file after a partial failure still joins the existing bulk share
-      if (files.length === 1 && !bulkShareRef.current) {
+      const isSingle = files.length === 1 && !bulkShareRef.current;
+
+      if (key && !e2eMetadataFits(note.trim().slice(0, MAX_NOTE_LENGTH), files, isSingle)) {
+        setError(
+          t(
+            "e2e.meta_too_long",
+            "The note or a file name is too long for an end-to-end encrypted share. Shorten it and try again."
+          )
+        );
+        setLoading(false);
+        return;
+      }
+      // Created before the metadata, which records its header to bind the name to the content
+      const singleEncrypted = isSingle && key ? new EncryptedFile(files[0].file, key.key) : null;
+      const baseMetadata = await buildBaseMetadata(
+        key,
+        isSingle ? files[0].file : null,
+        singleEncrypted
+      );
+
+      if (isSingle) {
         const file = files[0].file;
 
+        // End-to-end: the server only sees a neutral name and type
         const metadata = {
           ...baseMetadata,
-          filename: file.name,
-          filetype: file.type || "application/octet-stream",
+          filename: key ? "file.bin" : file.name,
+          filetype: key ? "application/octet-stream" : file.type || "application/octet-stream",
           isBulk: "false",
         };
 
@@ -236,6 +356,7 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
         await startUpload({
           file,
           metadata,
+          encrypted: singleEncrypted ?? undefined,
           translateErrorCode,
           networkErrorMessage,
           onProgress: (bytesUploaded, bytesTotal) => {
@@ -255,7 +376,7 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
               setLoading(false);
               return;
             }
-            finishAndReset(shareSlug);
+            finishAndReset(shareSlug, key);
           },
           onError: (message) => {
             setError(message);
@@ -271,7 +392,7 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
 
         const uploadNextFile = async (index: number): Promise<void> => {
           if (index >= files.length) {
-            finishAndReset(shareSlug);
+            finishAndReset(shareSlug, key);
             return;
           }
 
@@ -287,14 +408,33 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
             fileIndex: index.toString(),
             totalFiles: files.length.toString(),
           };
+          const encrypted = key ? new EncryptedFile(file, key.key) : undefined;
+          if (key && encrypted) {
+            // Neutral name and path for the server; the real ones travel encrypted
+            const neutralName = `file-${alreadyAdded + index + 1}.bin`;
+            const fileMeta: E2eFileMeta = {
+              n: file.name,
+              p: fileWithPath.relativePath,
+              m: file.type || "application/octet-stream",
+              s: file.size,
+              h: encrypted.headerId,
+            };
+            metadata.filename = neutralName;
+            metadata.relativePath = neutralName;
+            metadata.filetype = "application/octet-stream";
+            metadata.e2eFileMeta = await encryptJson(key.key, fileMeta);
+          }
 
           if (shareId) {
             metadata.bulkShareId = shareId;
           }
 
+          // Progress counts the bytes actually sent (encrypted ones for an E2E share)
+          const sentSize = (size: number) => (key ? encryptedSize(size) : size);
+          const totalToSend = files.reduce((sum, f) => sum + sentSize(f.file.size), 0);
           let bytesUploadedSoFar = 0;
           for (let i = 0; i < index; i++) {
-            bytesUploadedSoFar += files[i].file.size;
+            bytesUploadedSoFar += sentSize(files[i].file.size);
           }
 
           let fileProcessed = false;
@@ -303,12 +443,13 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
           await startUpload({
             file,
             metadata,
+            encrypted,
             translateErrorCode,
             networkErrorMessage,
             onProgress: (bytesUploaded) => {
               const overallProgress = bytesUploadedSoFar + bytesUploaded;
-              if (totalSize > 0) {
-                const percent = Math.round((overallProgress / totalSize) * 100);
+              if (totalToSend > 0) {
+                const percent = Math.round((overallProgress / totalToSend) * 100);
                 progressRef.current?.setProgress(Math.min(percent, 100));
               }
             },
@@ -335,7 +476,12 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
                 setError(fileError);
                 return;
               }
-              bulkShareRef.current = { shareId, slug: shareSlug, added: alreadyAdded + index };
+              bulkShareRef.current = {
+                shareId,
+                slug: shareSlug,
+                added: alreadyAdded + index,
+                e2eKey: key,
+              };
               // Files before this one are already stored under the share link: keep that link
               // and leave only the files still to send selected, so a retry does not duplicate them.
               setError(
@@ -345,9 +491,10 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
                   { added: alreadyAdded + index, total: totalCount }
                 )}`
               );
-              setSuccess(`${window.location.origin}/f/${shareSlug}`);
+              setSuccess(shareUrl(shareSlug, key));
               setSuccessSlug(shareSlug);
               setSuccessSummary(fullSummary);
+              setSuccessE2e(!!key);
               setFiles(files.slice(index));
             },
           });
@@ -441,6 +588,8 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
           )}
         />
 
+        <E2eToggle enabled={e2e} setEnabled={setE2e} kind="file" />
+
         <ShareOptions translationPrefix="fileshare" summary={summary}>
           <ExpirationSettings
             expiresDays={expiresDays}
@@ -490,6 +639,7 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
           translationPrefix="fileshare"
           summary={successSummary}
           onNewShare={clearSuccess}
+          e2e={successE2e}
         />
       )}
     </div>

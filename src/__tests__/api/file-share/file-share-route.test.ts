@@ -189,6 +189,85 @@ describe("file share API route", () => {
       });
     });
 
+    describe("end-to-end encrypted shares", () => {
+      const META = "e2e1." + "A".repeat(16) + "." + "B".repeat(40);
+
+      it("returns the e2e flag and encrypted metadata of a single file", async () => {
+        mockGetFileShare.mockResolvedValue({
+          storageKey: "key",
+          originalFilename: "file",
+          share: { note: null, e2e: true, e2eMeta: META },
+        });
+        mockGetSize.mockResolvedValue(64);
+        const data = await (await POST(post({ action: "info" }), params())).json();
+        expect(data).toMatchObject({ e2e: true, e2eMeta: META, fileSize: 64, isBulk: false });
+      });
+
+      it("returns a null e2eMeta when an e2e share has none", async () => {
+        mockGetFileShare.mockResolvedValue({
+          storageKey: "key",
+          originalFilename: "file",
+          share: { e2e: true },
+        });
+        mockGetSize.mockResolvedValue(64);
+        const data = await (await POST(post({ action: "info" }), params())).json();
+        expect(data.e2e).toBe(true);
+        expect(data.e2eMeta).toBeNull();
+      });
+
+      it("adds no e2e key to the response of a regular single file", async () => {
+        mockGetFileShare.mockResolvedValue({
+          storageKey: "key",
+          originalFilename: "a.txt",
+          share: { note: null, e2e: false, e2eMeta: null },
+        });
+        mockGetSize.mockResolvedValue(1);
+        const data = await (await POST(post({ action: "info" }), params())).json();
+        expect(data).not.toHaveProperty("e2e");
+        expect(data).not.toHaveProperty("e2eMeta");
+      });
+
+      it("returns the share metadata and per-file metadata of a bulk share", async () => {
+        const fileMeta = "e2e1." + "C".repeat(16) + "." + "D".repeat(40);
+        mockGetFileShare.mockResolvedValue({
+          isBulk: true,
+          share: {
+            id: "s1",
+            password: null,
+            note: null,
+            e2e: true,
+            e2eMeta: META,
+            files: [
+              { originalName: "f1", relativePath: null, size: BigInt(10), e2eMeta: fileMeta },
+              { originalName: "f2", relativePath: null, size: BigInt(5), e2eMeta: null },
+            ],
+          },
+        });
+        const data = await (await POST(post({ action: "info" }), params())).json();
+        expect(data.e2e).toBe(true);
+        expect(data.e2eMeta).toBe(META);
+        expect(data.files[0].e2eMeta).toBe(fileMeta);
+        expect(data.files[1].e2eMeta).toBeNull();
+      });
+
+      it("adds no e2e key to the files of a regular bulk share", async () => {
+        mockGetFileShare.mockResolvedValue({
+          isBulk: true,
+          share: {
+            id: "s1",
+            password: null,
+            note: null,
+            e2e: false,
+            files: [{ originalName: "a", relativePath: null, size: BigInt(1), e2eMeta: null }],
+          },
+        });
+        const data = await (await POST(post({ action: "info" }), params())).json();
+        expect(data).not.toHaveProperty("e2e");
+        expect(data).not.toHaveProperty("e2eMeta");
+        expect(data.files[0]).not.toHaveProperty("e2eMeta");
+      });
+    });
+
     it("returns a null note when the share has none", async () => {
       mockGetFileShare.mockResolvedValue({ storageKey: "key", originalFilename: "a.txt" });
       mockGetSize.mockResolvedValue(1);

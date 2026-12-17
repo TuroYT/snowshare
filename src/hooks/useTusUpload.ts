@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import type { Upload as TusUpload } from "tus-js-client";
+import { createEncryptingFileReader, type EncryptedFile } from "@/lib/client/e2e-crypto";
 
 export interface TusAfterResponseHeaders {
   shareSlug: string | null;
@@ -21,6 +22,11 @@ export interface StartTusUploadOptions {
   onAfterResponse?: (headers: TusAfterResponseHeaders) => void;
   onSuccess?: () => void;
   onError?: (message: string) => void;
+  /**
+   * End-to-end encryption: upload this encrypted view of `file` instead of its bytes. Such
+   * uploads are never resumed from a previous page load (the key of that attempt is gone).
+   */
+  encrypted?: EncryptedFile;
 }
 
 /** abort() may throw synchronously or return a rejected promise: log both, never rethrow. */
@@ -64,6 +70,7 @@ export function useTusUpload() {
       onAfterResponse,
       onSuccess,
       onError,
+      encrypted,
     } = options;
 
     return import("tus-js-client").then(
@@ -94,6 +101,12 @@ export function useTusUpload() {
             chunkSize: 50 * 1024 * 1024,
             metadata,
             removeFingerprintOnSuccess: true,
+            ...(encrypted
+              ? {
+                  fileReader: createEncryptingFileReader(encrypted),
+                  storeFingerprintForResuming: false,
+                }
+              : {}),
             onShouldRetry(err) {
               const status = err?.originalResponse?.getStatus();
               if (status && status >= 400 && status < 500) return false;
@@ -149,6 +162,12 @@ export function useTusUpload() {
             }
             upload.start();
           };
+
+          // An encrypted upload cannot resume an earlier one: its key and nonce are new
+          if (encrypted) {
+            startUnlessUnmounted();
+            return;
+          }
 
           upload
             .findPreviousUploads()

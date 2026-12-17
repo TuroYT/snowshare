@@ -6,6 +6,7 @@ import { authOptions } from "@/lib/auth";
 import { createLinkShare, createPasteShare, toPublicShare } from "@/lib/shares";
 import { getClientIp } from "@/lib/getClientIp";
 import { isUniqueConstraintError } from "@/lib/prisma-errors";
+import { parseE2eFlag } from "@/lib/e2e-format";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 
 type CreateBody = Record<string, unknown>;
@@ -87,6 +88,7 @@ async function POST(req: NextRequest) {
           slug,
           password,
           maxViews,
+          e2e: parseE2eFlag(body.e2e),
         });
         if (result?.errorCode) {
           return apiError(req, result.errorCode, result.params);

@@ -32,7 +32,14 @@ export interface FileShareResult {
     isBulk: boolean;
     maxViews: number | null;
     viewCount: number;
-    files?: { originalName: string; relativePath: string | null; size: bigint }[];
+    e2e: boolean;
+    e2eMeta: string | null;
+    files?: {
+      originalName: string;
+      relativePath: string | null;
+      size: bigint;
+      e2eMeta: string | null;
+    }[];
   };
   isBulk?: boolean;
   /** Purpose of a valid download token passed in options, if any */
@@ -59,6 +66,8 @@ export const getFileShare = async (
       isBulk: true,
       maxViews: true,
       viewCount: true,
+      e2e: true,
+      e2eMeta: true,
     },
   });
 
@@ -87,6 +96,7 @@ export const getFileShare = async (
         originalName: true,
         relativePath: true,
         size: true,
+        e2eMeta: true,
       },
     });
 

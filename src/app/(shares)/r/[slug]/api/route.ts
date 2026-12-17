@@ -123,7 +123,15 @@ export async function POST(request: NextRequest, { params }: Params) {
     // Re-check the sender's IP quota now that the bytes are here (parallel sends share it)
     const share = await withIpQuota(clientIp, false, totalSize, async () => {
       const created = await createFileShareRecord(
-        { slug: null, passwordHash: null, expiresAt: null, maxViews: null, note },
+        {
+          slug: null,
+          passwordHash: null,
+          expiresAt: null,
+          maxViews: null,
+          note,
+          e2e: false,
+          e2eMeta: null,
+        },
         { clientIp, userId: rs.ownerId, isAuthenticated: true },
         { isBulk: true }
       );

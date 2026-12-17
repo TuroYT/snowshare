@@ -14,6 +14,7 @@ import { getUploadLimits } from "@/lib/quota-shared";
 import { getMimeType } from "@/lib/mime-types";
 import { getUploadDir, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/constants";
 import { getSettingsCached } from "@/lib/settings";
+import { E2E_META_MAX_LENGTH, isE2eText, parseE2eFlag } from "@/lib/e2e-format";
 import { deleteShareFiles, isS3Enabled, uploadToStorage } from "@/lib/storage";
 import { lookupIpGeolocation } from "@/lib/ip-geolocation";
 import { parseMaxViews } from "@/lib/max-views";
@@ -52,6 +53,10 @@ export interface RawUploadOptions {
   expiresAt?: string | Date | null;
   maxViews?: number | string | null;
   note?: string | null;
+  /** End-to-end encrypted share ("1"/"true"): see src/lib/e2e-format.ts */
+  e2e?: string | boolean | null;
+  /** Encrypted share metadata (note, single-file name and type) of an E2E share */
+  e2eMeta?: string | null;
 }
 
 export interface ResolvedUploadOptions {
@@ -60,6 +65,8 @@ export interface ResolvedUploadOptions {
   expiresAt: Date | null;
   maxViews: number | null;
   note: string | null;
+  e2e: boolean;
+  e2eMeta: string | null;
 }
 
 /** Rejects anonymous uploads when the admin disabled anonymous file sharing. */
@@ -77,6 +84,8 @@ export interface ValidatedUploadOptions {
   expiresAt: Date | null;
   maxViews: number | null;
   note: string | null;
+  e2e: boolean;
+  e2eMeta: string | null;
 }
 
 type AnonExpiryMode = "clamp" | "reject";
@@ -159,12 +168,22 @@ export async function validateUploadOptions(
     });
   }
 
+  // End-to-end encrypted shares keep their note inside the encrypted metadata: a plaintext
+  // note would defeat the point, so only ciphertext is accepted
+  const e2e = parseE2eFlag(raw.e2e);
+  const e2eMeta = raw.e2eMeta || null;
+  if (e2e ? e2eMeta !== null && !isE2eText(e2eMeta, E2E_META_MAX_LENGTH) : e2eMeta !== null) {
+    throw new UploadError(400, ErrorCode.E2E_INVALID_PAYLOAD);
+  }
+
   return {
     slug,
     password,
     expiresAt,
     maxViews,
-    note: raw.note?.slice(0, MAX_NOTE_LENGTH) || null,
+    note: e2e ? null : raw.note?.slice(0, MAX_NOTE_LENGTH) || null,
+    e2e,
+    e2eMeta,
   };
 }
 
@@ -250,6 +269,8 @@ export async function createFileShareRecord(
         isBulk,
         maxViews: options.maxViews,
         note: options.note,
+        e2e: options.e2e,
+        e2eMeta: options.e2eMeta,
       },
     });
     lookupIpGeolocation(context.clientIp);

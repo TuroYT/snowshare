@@ -7,14 +7,34 @@ import type { TFunction } from "i18next";
 import Footer from "@/components/Footer";
 import ShareUnavailable from "@/components/shareComponents/ShareUnavailable";
 import { formatBytes } from "@/lib/formatSize";
-import FilePreviewModal from "@/components/filePreview/FilePreviewModal";
+import FilePreviewModal, { isPreviewable } from "@/components/filePreview/FilePreviewModal";
 import ShareViewSkeleton from "@/components/shareComponents/ShareViewSkeleton";
 import { Button, Badge, Input, Alert } from "@/components/ui";
+import {
+  decryptJson,
+  decryptStream,
+  E2eDecryptError,
+  importE2eKey,
+  readKeyFromLocation,
+} from "@/lib/client/e2e-crypto";
+import type { E2eFileMeta, E2eShareMeta } from "@/lib/client/e2e-share";
+import { DownloadCancelledError, saveStream } from "@/lib/client/stream-download";
+import { createZipStream } from "@/lib/client/zip-stream";
 
 interface FileListItem {
   name: string;
   path: string;
   size: number;
+  /** E2E: encrypted name, path and type (as sent by the server) */
+  e2eMeta?: string | null;
+  /** E2E: neutral path of the file on the server, used in its download URL */
+  serverPath?: string;
+  /** E2E: size of the encrypted file on the server */
+  encryptedSize?: number;
+  /** E2E: MIME type from the encrypted metadata */
+  mimeType?: string;
+  /** E2E: header of the file's ciphertext, recorded in its metadata */
+  header?: string;
 }
 
 interface FileInfo {
@@ -27,6 +47,81 @@ interface FileInfo {
   note?: string | null;
   /** Signed token replacing the password in per-file URLs (bulk shares) */
   accessToken?: string;
+  /** End-to-end encrypted share: names, note and content are decrypted in this page */
+  e2e?: boolean;
+  e2eMeta?: string | null;
+  /** E2E single file: size of the encrypted file on the server */
+  encryptedSize?: number;
+  /** E2E single file: MIME type and ciphertext header from the encrypted metadata */
+  mimeType?: string;
+  header?: string;
+}
+
+/** Above this size a decrypted preview would take too much memory: download instead. */
+const E2E_PREVIEW_MAX_BYTES = 200 * 1024 * 1024;
+
+/** An error whose message is already translated and can be shown as is. */
+class ShownError extends Error {}
+
+/** Checks the fields every file metadata must carry (it is authenticated, so only a bug lacks them). */
+function checkFileMeta(meta: E2eFileMeta | undefined): E2eFileMeta {
+  if (
+    !meta ||
+    typeof meta.n !== "string" ||
+    typeof meta.s !== "number" ||
+    typeof meta.h !== "string"
+  ) {
+    throw new E2eDecryptError("Invalid file metadata");
+  }
+  return meta;
+}
+
+function baseName(path: string): string {
+  return path.split("/").pop() || path;
+}
+
+/**
+ * Decrypts the names, note and sizes of an end-to-end encrypted share with the key from the
+ * link. Throws when the key is missing or wrong.
+ */
+async function openE2eInfo(info: FileInfo, key: CryptoKey): Promise<FileInfo> {
+  const shareMeta: E2eShareMeta = info.e2eMeta
+    ? await decryptJson<E2eShareMeta>(key, info.e2eMeta)
+    : { note: null };
+  if (!info.isBulk) {
+    const file = checkFileMeta(shareMeta.file);
+    return {
+      ...info,
+      filename: file.n || "file",
+      fileSize: file.s,
+      encryptedSize: info.fileSize,
+      mimeType: file.m,
+      header: file.h,
+      note: shareMeta.note,
+    };
+  }
+  const files = await Promise.all(
+    (info.files ?? []).map(async (file) => {
+      if (!file.e2eMeta) throw new E2eDecryptError("Missing file metadata");
+      const meta = checkFileMeta(await decryptJson<E2eFileMeta>(key, file.e2eMeta));
+      const path = meta.p || meta.n;
+      return {
+        name: baseName(meta.n || path),
+        path,
+        size: meta.s,
+        serverPath: file.path,
+        encryptedSize: file.size,
+        mimeType: meta.m,
+        header: meta.h,
+      };
+    })
+  );
+  return {
+    ...info,
+    files,
+    fileSize: files.reduce((sum, f) => sum + f.size, 0),
+    note: shareMeta.note,
+  };
 }
 
 function FilePasswordGate({
@@ -142,8 +237,38 @@ export default function FileSharePage() {
   const [useGiB, setUseGiB] = useState(false);
   const [passwordSubmitted, setPasswordSubmitted] = useState(false);
   const [previewFile, setPreviewFile] = useState<{ url: string; name: string } | null>(null);
+  // E2E: key from the link fragment, imported once the share turns out to be encrypted
+  const e2eKeyRef = useRef<CryptoKey | null>(null);
   const params = useParams();
   const slug = params?.slug as string;
+
+  /**
+   * Turns the info returned by the server into what the page shows: for an end-to-end
+   * encrypted share, decrypts names and note with the key from the link. Returns an error
+   * message instead when that is not possible.
+   */
+  const openInfo = async (data: FileInfo): Promise<FileInfo | string> => {
+    if (!data.e2e) return data;
+    const encodedKey = readKeyFromLocation();
+    if (!encodedKey) return t("e2e.key_missing");
+    try {
+      const key = await importE2eKey(encodedKey);
+      const opened = await openE2eInfo(data, key);
+      e2eKeyRef.current = key;
+      return opened;
+    } catch (error) {
+      console.error("File share decryption failed:", error);
+      return t("e2e.key_invalid");
+    }
+  };
+
+  // Release the object URL of a decrypted preview
+  useEffect(() => {
+    const url = previewFile?.url;
+    return () => {
+      if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
+    };
+  }, [previewFile]);
 
   // Fetch settings to get unit format preference
   useEffect(() => {
@@ -183,7 +308,9 @@ export default function FileSharePage() {
         const data = await response.json();
 
         if (response.ok) {
-          setFileInfo(data);
+          const opened = await openInfo(data);
+          if (typeof opened === "string") setError(opened);
+          else setFileInfo(opened);
         } else {
           setError(data.error || t("file_download.loading_error"));
         }
@@ -195,6 +322,8 @@ export default function FileSharePage() {
     };
 
     fetchFileInfo();
+    // openInfo only depends on t
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, t]);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -221,8 +350,13 @@ export default function FileSharePage() {
       const data = await response.json();
 
       if (response.ok) {
-        setFileInfo(data);
-        setPasswordSubmitted(true);
+        const opened = await openInfo(data);
+        if (typeof opened === "string") {
+          setError(opened);
+        } else {
+          setFileInfo(opened);
+          setPasswordSubmitted(true);
+        }
       } else {
         setError(data.error || t("file_download.password_incorrect"));
       }
@@ -279,7 +413,72 @@ export default function FileSharePage() {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const downloadParam = download ? "&download=1" : "";
     const tokenParam = token ? `&token=${encodeURIComponent(token)}` : "";
-    return `${origin}/f/${slug}/file-preview?relativePath=${encodeURIComponent(file.path)}${downloadParam}${tokenParam}`;
+    const path = file.serverPath ?? file.path;
+    return `${origin}/f/${slug}/file-preview?relativePath=${encodeURIComponent(path)}${downloadParam}${tokenParam}`;
+  };
+
+  /** Fetches an encrypted file and returns its decrypted content as a stream. */
+  const openDecrypted = async (url: string, file: { encryptedSize?: number; header?: string }) => {
+    const key = e2eKeyRef.current;
+    if (!key) throw new ShownError(t("e2e.key_missing"));
+    const response = await fetch(url);
+    if (!response.ok || !response.body) {
+      let message = t("file_download.download_error");
+      try {
+        message = (await response.json()).error || message;
+      } catch (parseError) {
+        console.error("Encrypted download: non-JSON error body:", parseError);
+      }
+      throw new ShownError(message);
+    }
+    return decryptStream(response.body, key, file.encryptedSize ?? 0, file.header);
+  };
+
+  /** Message for a failed encrypted download or preview ("" when the user cancelled it). */
+  const e2eErrorMessage = (err: unknown) => {
+    if (err instanceof DownloadCancelledError) return "";
+    if (err instanceof E2eDecryptError) return t("e2e.file_decrypt_error");
+    if (err instanceof ShownError) return err.message;
+    return t("file_download.download_error");
+  };
+
+  /** Downloads and decrypts an E2E share: the file, or every file as a ZIP built here. */
+  const downloadE2e = async (grant: DownloadGrant, info: FileInfo) => {
+    if (!info.isBulk) {
+      const stream = await openDecrypted(grant.downloadUrl, info);
+      await saveStream({ filename: info.filename || "download", size: info.fileSize, stream });
+      return;
+    }
+    const files = info.files ?? [];
+    const zip = createZipStream(
+      files.map((file) => ({
+        name: file.path,
+        size: file.size,
+        open: () => openDecrypted(filePreviewUrl(file, grant.token, true), file),
+      }))
+    );
+    await saveStream({ filename: `${slug}_files.zip`, size: zip.length, stream: zip.stream });
+  };
+
+  /** Decrypts a file into memory and opens it in the preview modal. */
+  const previewE2e = async (
+    url: string,
+    file: {
+      name: string;
+      size?: number;
+      encryptedSize?: number;
+      mimeType?: string;
+      header?: string;
+    }
+  ) => {
+    if ((file.size ?? 0) > E2E_PREVIEW_MAX_BYTES) {
+      setError(t("e2e.preview_too_large"));
+      return;
+    }
+    const stream = await openDecrypted(url, file);
+    const blob = await new Response(stream).blob();
+    const typed = new Blob([blob], { type: file.mimeType || "application/octet-stream" });
+    setPreviewFile({ url: URL.createObjectURL(typed), name: file.name });
   };
 
   const handleDownload = async (e?: React.FormEvent) => {
@@ -295,7 +494,9 @@ export default function FileSharePage() {
 
     try {
       const grant = await getDownloadGrant();
-      if (grant) {
+      if (grant && fileInfo?.e2e) {
+        await downloadE2e(grant, fileInfo);
+      } else if (grant) {
         triggerBrowserDownload(
           grant.downloadUrl,
           grant.isBulk ? `${slug}_files.zip` : fileInfo?.filename || "download"
@@ -303,7 +504,7 @@ export default function FileSharePage() {
       }
     } catch (err) {
       console.error("Download request failed:", err);
-      setError(t("file_download.connection_error"));
+      setError(fileInfo?.e2e ? e2eErrorMessage(err) : t("file_download.connection_error"));
     } finally {
       setLoading(false);
     }
@@ -314,16 +515,31 @@ export default function FileSharePage() {
     return formatBytes(bytes, useGiB);
   };
 
+  /**
+   * E2E: the modal only says "unsupported" for these files, so it opens without downloading
+   * and decrypting them (nor asking for a download, which can count a view).
+   */
+  const openUnsupportedE2ePreview = (name: string) => {
+    if (!fileInfo?.e2e || isPreviewable(name)) return false;
+    setPreviewFile({ url: "", name });
+    return true;
+  };
+
   const handleFileClick = async (file: FileListItem) => {
     setError("");
+    if (openUnsupportedE2ePreview(file.name)) return;
     try {
       const grant = await getDownloadGrant();
       if (!grant) return;
+      if (fileInfo?.e2e) {
+        await previewE2e(filePreviewUrl(file, grant.token, true), file);
+        return;
+      }
       // Absolute URL required by reactjs-file-preview
       setPreviewFile({ url: filePreviewUrl(file, grant.token, false), name: file.name });
     } catch (err) {
       console.error("Preview request failed:", err);
-      setError(t("file_download.connection_error"));
+      setError(fileInfo?.e2e ? e2eErrorMessage(err) : t("file_download.connection_error"));
     }
   };
 
@@ -332,18 +548,28 @@ export default function FileSharePage() {
     try {
       const grant = await getDownloadGrant();
       if (!grant) return;
+      if (fileInfo?.e2e) {
+        const stream = await openDecrypted(filePreviewUrl(file, grant.token, true), file);
+        await saveStream({ filename: file.name, size: file.size, stream });
+        return;
+      }
       triggerBrowserDownload(filePreviewUrl(file, grant.token, true), file.name);
     } catch (err) {
       console.error("File download request failed:", err);
-      setError(t("file_download.connection_error"));
+      setError(fileInfo?.e2e ? e2eErrorMessage(err) : t("file_download.connection_error"));
     }
   };
 
   const handleSingleFilePreview = async () => {
     setError("");
+    if (openUnsupportedE2ePreview(fileInfo?.filename || "file")) return;
     try {
       const grant = await getDownloadGrant();
       if (!grant) return;
+      if (fileInfo?.e2e) {
+        await previewE2e(grant.downloadUrl, { ...fileInfo, name: fileInfo.filename || "file" });
+        return;
+      }
       const origin = typeof window !== "undefined" ? window.location.origin : "";
       setPreviewFile({
         url: `${origin}${grant.downloadUrl}`,
@@ -351,7 +577,7 @@ export default function FileSharePage() {
       });
     } catch (err) {
       console.error("Preview request failed:", err);
-      setError(t("file_download.connection_error"));
+      setError(fileInfo?.e2e ? e2eErrorMessage(err) : t("file_download.connection_error"));
     }
   };
 
@@ -368,9 +594,12 @@ export default function FileSharePage() {
           {/* File header */}
           {fileInfo && (
             <div className="mb-6">
-              <Badge variant="muted" className="mb-3">
-                {t("file_download.badge", "File")}
-              </Badge>
+              <div className="flex flex-wrap gap-2 mb-3">
+                <Badge variant="muted">{t("file_download.badge", "File")}</Badge>
+                {fileInfo.e2e && (
+                  <Badge variant="muted">{t("e2e.badge", "End-to-end encrypted")}</Badge>
+                )}
+              </div>
               <h1 className="text-xl font-semibold text-[var(--foreground)] tracking-tight">
                 {fileInfo.filename ?? fileInfo.files?.[0]?.name ?? t("loading")}
               </h1>

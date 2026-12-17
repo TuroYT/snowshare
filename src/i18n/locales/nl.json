@@ -863,7 +863,11 @@
       "paste_content_required_for_password_change": "Voer de inhoud opnieuw in om het wachtwoord van een beveiligde paste te wijzigen of te verwijderen.",
       "paste_password_required_for_content_change": "Voer een wachtwoord (huidig of nieuw) in om de inhoud van een beveiligde paste te wijzigen.",
       "password_unchanged": "Het nieuwe wachtwoord moet verschillen van het huidige",
-      "concurrent_update": "Je account is gewijzigd terwijl je opsloeg. Laad de pagina opnieuw en probeer het nog eens."
+      "concurrent_update": "Je account is gewijzigd terwijl je opsloeg. Laad de pagina opnieuw en probeer het nog eens.",
+      "e2e_invalid_payload": "De versleutelde inhoud is ongeldig. Laad de pagina opnieuw en probeer het nog eens.",
+      "e2e_content_locked": "Deze share is end-to-end versleuteld: de inhoud kan niet worden gewijzigd.",
+      "e2e_key_required": "Deze share is end-to-end versleuteld en de link heeft geen sleutel. Open de volledige link, inclusief het deel na #.",
+      "e2e_email_unavailable": "End-to-end versleutelde shares kunnen hier niet per e-mail worden verstuurd. Stuur de volledige link zelf."
     },
     "file_protected": "Beveiligd bestand",
     "file_count": "{{count}} bestanden",
@@ -946,7 +950,9 @@
     "protected_file": "Met wachtwoord beveiligd bestand",
     "protected_paste": "Met wachtwoord beveiligde paste",
     "unavailable": "Deze share is niet meer beschikbaar",
-    "shared_via": "Gedeeld via {{appName}}"
+    "shared_via": "Gedeeld via {{appName}}",
+    "e2e_file": "Versleuteld bestand",
+    "e2e_paste": "Versleutelde paste"
   },
   "reverse_shares": {
     "title": "Uploadverzoeken",
@@ -1007,5 +1013,21 @@
   },
   "api_docs": {
     "title": "API-referentie"
+  },
+  "e2e": {
+    "toggle_label": "End-to-end versleuteling",
+    "toggle_desc_paste": "De tekst wordt in je browser versleuteld. De server kan hem niet lezen.",
+    "toggle_desc_file": "Bestanden, namen en notitie worden in je browser versleuteld. De server kan ze niet lezen.",
+    "toggle_warning": "De sleutel staat alleen in de link. Bewaar de volledige link: zonder die link kan niemand de share openen, jij ook niet.",
+    "success_notice": "End-to-end versleuteld. De sleutel is het deel na # in deze link en wordt nergens anders bewaard. Kopieer nu de volledige link: als je hem kwijtraakt, kan de share niet meer worden geopend.",
+    "encrypt_error": "Versleutelen is mislukt in deze browser.",
+    "key_missing": "Deze share is end-to-end versleuteld, maar de link heeft geen sleutel. Open de volledige link, inclusief het deel na #.",
+    "key_invalid": "De sleutel in de link opent deze share niet. Controleer of de link volledig is gekopieerd.",
+    "badge": "End-to-end versleuteld",
+    "profile_locked": "End-to-end versleuteld: de inhoud kan hier niet worden gewijzigd. Wachtwoord en vervaldatum kun je wel aanpassen.",
+    "profile_hidden": "Inhoud verborgen: alleen de volledige link (met sleutel) opent deze share.",
+    "file_decrypt_error": "Het bestand kon niet worden ontsleuteld. Het is beschadigd of de sleutel in de link klopt niet.",
+    "preview_too_large": "Dit bestand is te groot voor een voorbeeld. Download het.",
+    "meta_too_long": "De notitie of een bestandsnaam is te lang voor een end-to-end versleutelde share. Maak deze korter en probeer het opnieuw."
   }
 }

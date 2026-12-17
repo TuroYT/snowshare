@@ -42,9 +42,11 @@ function addSecurityHeaders(
       `script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://stats.sheephost.fr https://www.google.com https://www.gstatic.com${scalarScriptSrc}`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https://www.gravatar.com",
+      // blob: serves previews of end-to-end encrypted files, decrypted in the page
+      "media-src 'self' blob:",
       `font-src 'self' data:${scalarDomains}`,
       "frame-src 'self' https://challenges.cloudflare.com https://www.google.com",
-      `connect-src 'self' https://challenges.cloudflare.com https://stats.sheephost.fr${scalarDomains}`,
+      `connect-src 'self' blob: https://challenges.cloudflare.com https://stats.sheephost.fr${scalarDomains}`,
       frameAncestors,
     ].join("; ")
   );

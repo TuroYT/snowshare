@@ -46,6 +46,8 @@ export interface EmbedShare {
   paste: string | null;
   pastelanguage: string | null;
   files: { size: bigint }[];
+  /** End-to-end encrypted: content, names and note are ciphertext */
+  e2e?: boolean;
 }
 
 export interface EmbedSettings {
@@ -114,6 +116,12 @@ export function buildShareEmbed(
       title: t(kind === "FILE" ? "embed.protected_file" : "embed.protected_paste"),
       description: "",
     };
+  } else if (share.e2e) {
+    // Only ciphertext and neutral names are stored: there is nothing meaningful to preview
+    content = {
+      title: t(kind === "FILE" ? "embed.e2e_file" : "embed.e2e_paste"),
+      description: "",
+    };
   } else if (kind === "FILE") {
     content = fileContent(share, t);
   } else {
@@ -148,6 +156,7 @@ const EMBED_SHARE_SELECT = {
   isBulk: true,
   paste: true,
   pastelanguage: true,
+  e2e: true,
   files: { select: { size: true } },
 } as const;
 

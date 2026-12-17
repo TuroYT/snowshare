@@ -4,6 +4,11 @@
 
 // tus-server.ts imports its siblings with `./x.js` specifiers (it is loaded by server.js through
 // tsx, without the `@/` alias). Jest cannot resolve those to the .ts sources, hence virtual mocks.
+// e2e-format.ts is pure and imported with a `.js` specifier too: map it to the real module
+jest.mock("../../lib/e2e-format.js", () => jest.requireActual("@/lib/e2e-format"), {
+  virtual: true,
+});
+
 const mockGetRetryAfter = jest.fn();
 const mockRecordRateLimitHit = jest.fn();
 jest.mock(
@@ -44,6 +49,8 @@ import {
   isBulkSubsequentFile,
   parseCookies,
   readUploadContext,
+  recordStoredFile,
+  resolveE2eFileMeta,
   toTusError,
   tusError,
   type TusLibs,
@@ -93,6 +100,8 @@ function createLibs() {
 }
 
 type FakeLibs = ReturnType<typeof createLibs>;
+
+const E2E_META = "e2e1." + "A".repeat(16) + "." + "B".repeat(40);
 
 const anonContext: TusUploadContext = {
   clientIp: "1.2.3.4",
@@ -1168,6 +1177,266 @@ describe("createTusHooks", () => {
       expect(error.status_code).toBe(400);
       expect(libs.moveToStorage).not.toHaveBeenCalled();
       expect(libs.prisma.shareFile.create).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("resolveE2eFileMeta", () => {
+  const errorOf = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch (error) {
+      return error as Record<string, unknown>;
+    }
+    throw new Error("Expected a throw");
+  };
+
+  const expectInvalid = (fn: () => unknown) => {
+    const error = errorOf(fn);
+    expect(error.status_code).toBe(400);
+    expect(JSON.parse(error.body as string)).toEqual({ error: "E2E_INVALID_PAYLOAD" });
+  };
+
+  it("returns null for a plaintext upload to a plaintext share", () => {
+    expect(resolveE2eFileMeta({}, false, false)).toBeNull();
+    expect(resolveE2eFileMeta({ e2e: "0" }, false, true)).toBeNull();
+  });
+
+  it("returns the metadata of an e2e file sent to an e2e bulk share", () => {
+    expect(resolveE2eFileMeta({ e2e: "1", e2eFileMeta: E2E_META }, true, true)).toBe(E2E_META);
+    expect(resolveE2eFileMeta({ e2e: "true", e2eFileMeta: E2E_META }, true, true)).toBe(E2E_META);
+  });
+
+  it("returns null for an e2e single-file share (the name is in the share metadata)", () => {
+    expect(resolveE2eFileMeta({ e2e: "1" }, true, false)).toBeNull();
+  });
+
+  it.each([
+    ["an e2e upload to a plaintext share", { e2e: "1" }, false, false],
+    ["a plaintext upload to an e2e share", {}, true, false],
+    ["a plaintext upload to an e2e bulk share", { e2eFileMeta: E2E_META }, true, true],
+    ["an e2e flag set to 0 on an e2e share", { e2e: "0", e2eFileMeta: E2E_META }, true, true],
+  ])("rejects %s", (_label, metadata, shareIsE2e, isBulk) => {
+    expectInvalid(() => resolveE2eFileMeta(metadata, shareIsE2e, isBulk));
+  });
+
+  it("rejects an e2e bulk file without metadata", () => {
+    expectInvalid(() => resolveE2eFileMeta({ e2e: "1" }, true, true));
+    expectInvalid(() => resolveE2eFileMeta({ e2e: "1", e2eFileMeta: "" }, true, true));
+  });
+
+  it.each([
+    ["plaintext", "name.txt"],
+    ["a wrong prefix", "e2e2." + "A".repeat(16) + "." + "B".repeat(40)],
+    ["a too short ciphertext", "e2e1." + "A".repeat(16) + "." + "B".repeat(21)],
+    ["a value above the maximum length", "e2e1." + "A".repeat(16) + "." + "B".repeat(8192)],
+  ])("rejects %s as the metadata of an e2e bulk file", (_label, e2eFileMeta) => {
+    expectInvalid(() => resolveE2eFileMeta({ e2e: "1", e2eFileMeta }, true, true));
+  });
+
+  it("rejects file metadata on a single-file e2e share", () => {
+    expectInvalid(() => resolveE2eFileMeta({ e2e: "1", e2eFileMeta: E2E_META }, true, false));
+  });
+
+  it("rejects file metadata on a plaintext share", () => {
+    expectInvalid(() => resolveE2eFileMeta({ e2eFileMeta: E2E_META }, false, false));
+    expectInvalid(() => resolveE2eFileMeta({ e2eFileMeta: E2E_META }, false, true));
+  });
+});
+
+describe("recordStoredFile with e2eMeta", () => {
+  const info = { filename: "f", relativePath: "f", size: 5 };
+
+  it("stores e2eMeta on the ShareFile of a bulk share", async () => {
+    const libs = createLibs();
+    await recordStoredFile(
+      libs as unknown as TusLibs,
+      { id: "s", slug: "s", isBulk: true },
+      "s_f",
+      {
+        ...info,
+        e2eMeta: E2E_META,
+      }
+    );
+    expect(libs.prisma.shareFile.create.mock.calls[0][0].data.e2eMeta).toBe(E2E_META);
+  });
+
+  it("does not add an e2eMeta key for a regular file", async () => {
+    const libs = createLibs();
+    await recordStoredFile(
+      libs as unknown as TusLibs,
+      { id: "s", slug: "s", isBulk: true },
+      "s_f",
+      {
+        ...info,
+        e2eMeta: null,
+      }
+    );
+    expect(libs.prisma.shareFile.create.mock.calls[0][0].data).not.toHaveProperty("e2eMeta");
+  });
+});
+
+describe("createTusHooks with end-to-end encryption", () => {
+  let tusTempDir: string;
+  let libs: FakeLibs;
+  let hooks: ReturnType<typeof createTusHooks>;
+
+  beforeEach(async () => {
+    tusTempDir = await mkdtemp(path.join(os.tmpdir(), "snowshare-tus-e2e-"));
+    libs = createLibs();
+    hooks = createTusHooks({
+      loadLibs: async () => libs as unknown as TusLibs,
+      getRequestContext: () => userContext,
+      tusTempDir,
+    });
+  });
+
+  afterEach(async () => {
+    await rm(tusTempDir, { recursive: true, force: true });
+  });
+
+  const ctxMeta = { ss_ip: "1.2.3.4", ss_user: "user-1", ss_auth: "1" };
+  const finishUpload = (metadata: Record<string, string>) => ({
+    id: "upload-1",
+    size: 100,
+    offset: 100,
+    metadata: { filename: "file.bin", ...ctxMeta, ...metadata },
+  });
+  const invalidBody = { error: "E2E_INVALID_PAYLOAD" };
+
+  describe("onUploadCreate", () => {
+    it("accepts an e2e single-file upload", async () => {
+      await expect(
+        hooks.onUploadCreate({}, { id: "u1", size: 10, metadata: { e2e: "1" } })
+      ).resolves.toBeDefined();
+    });
+
+    it("accepts an e2e bulk file with valid metadata", async () => {
+      await expect(
+        hooks.onUploadCreate(
+          {},
+          {
+            id: "u1",
+            size: 10,
+            metadata: { e2e: "1", isBulk: "true", fileIndex: "0", e2eFileMeta: E2E_META },
+          }
+        )
+      ).resolves.toBeDefined();
+    });
+
+    it.each([
+      ["no metadata", { e2e: "1", isBulk: "true", fileIndex: "0" }],
+      ["plaintext metadata", { e2e: "1", isBulk: "true", fileIndex: "0", e2eFileMeta: "a.txt" }],
+      ["metadata on a single-file e2e share", { e2e: "1", e2eFileMeta: E2E_META }],
+      ["metadata without the e2e flag", { e2eFileMeta: E2E_META }],
+      [
+        "metadata on a subsequent plaintext bulk file",
+        { isBulk: "true", bulkShareId: "b", e2eFileMeta: E2E_META },
+      ],
+    ])("rejects %s with a 400 before any byte is stored", async (_label, metadata) => {
+      const error = await rejection(hooks.onUploadCreate({}, { id: "u1", size: 10, metadata }));
+      expect(error.status_code).toBe(400);
+      expect(JSON.parse(error.body as string)).toEqual(invalidBody);
+    });
+  });
+
+  describe("onUploadFinish", () => {
+    it("passes the e2e flag and note metadata to the share options", async () => {
+      await hooks.onUploadFinish({}, finishUpload({ e2e: "1", e2eMeta: E2E_META }));
+      expect(libs.resolveUploadOptions).toHaveBeenCalledWith(
+        expect.objectContaining({ e2e: "1", e2eMeta: E2E_META }),
+        userContext,
+        { anonExpiry: "clamp" }
+      );
+      expect(libs.prisma.shareFile.create).not.toHaveBeenCalled();
+    });
+
+    it("creates an e2e bulk share and stores the file metadata on the ShareFile", async () => {
+      libs.createFileShareRecord.mockResolvedValue({ id: "share-1", slug: "s", isBulk: true });
+      await hooks.onUploadFinish(
+        {},
+        finishUpload({ e2e: "1", isBulk: "true", fileIndex: "0", e2eFileMeta: E2E_META })
+      );
+      expect(libs.createFileShareRecord).toHaveBeenCalled();
+      expect(libs.prisma.shareFile.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ e2eMeta: E2E_META }),
+      });
+    });
+
+    it("rejects an e2e upload without file metadata on a bulk share and rolls back", async () => {
+      const error = await rejection(
+        hooks.onUploadFinish({}, finishUpload({ e2e: "1", isBulk: "true", fileIndex: "0" }))
+      );
+      expect(error.status_code).toBe(400);
+      expect(JSON.parse(error.body as string)).toEqual(invalidBody);
+      expect(libs.moveToStorage).not.toHaveBeenCalled();
+    });
+
+    it("rejects a file with e2e metadata sent to a single-file e2e share", async () => {
+      const error = await rejection(
+        hooks.onUploadFinish({}, finishUpload({ e2e: "1", e2eFileMeta: E2E_META }))
+      );
+      expect(error.status_code).toBe(400);
+      expect(libs.createFileShareRecord).not.toHaveBeenCalled();
+    });
+
+    it("rejects e2e metadata on a plaintext upload", async () => {
+      const error = await rejection(
+        hooks.onUploadFinish({}, finishUpload({ e2eFileMeta: E2E_META }))
+      );
+      expect(error.status_code).toBe(400);
+      expect(libs.createFileShareRecord).not.toHaveBeenCalled();
+    });
+
+    describe("subsequent file of a bulk share", () => {
+      const bulkShare = (e2e?: boolean) => ({
+        id: "bulk-1",
+        slug: "bulk-slug",
+        isBulk: true,
+        ownerId: "user-1",
+        e2e,
+      });
+      const bulkFinish = (metadata: Record<string, string>) =>
+        finishUpload({ isBulk: "true", bulkShareId: "bulk-1", ...metadata });
+
+      it("adds an e2e file with its metadata to an e2e bulk share", async () => {
+        libs.prisma.share.findUnique.mockResolvedValue(bulkShare(true));
+        await hooks.onUploadFinish({}, bulkFinish({ e2e: "1", e2eFileMeta: E2E_META }));
+        expect(libs.prisma.shareFile.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({ shareId: "bulk-1", e2eMeta: E2E_META }),
+        });
+      });
+
+      it("rejects a plaintext file sent to an e2e bulk share", async () => {
+        libs.prisma.share.findUnique.mockResolvedValue(bulkShare(true));
+        const error = await rejection(hooks.onUploadFinish({}, bulkFinish({})));
+        expect(error.status_code).toBe(400);
+        expect(JSON.parse(error.body as string)).toEqual(invalidBody);
+        expect(libs.prisma.shareFile.create).not.toHaveBeenCalled();
+      });
+
+      it("rejects an e2e file sent to a plaintext bulk share", async () => {
+        libs.prisma.share.findUnique.mockResolvedValue(bulkShare(false));
+        const error = await rejection(
+          hooks.onUploadFinish({}, bulkFinish({ e2e: "1", e2eFileMeta: E2E_META }))
+        );
+        expect(error.status_code).toBe(400);
+        expect(libs.prisma.shareFile.create).not.toHaveBeenCalled();
+      });
+
+      it("treats a share without the e2e field as plaintext", async () => {
+        libs.prisma.share.findUnique.mockResolvedValue(bulkShare(undefined));
+        await hooks.onUploadFinish({}, bulkFinish({}));
+        expect(libs.prisma.shareFile.create.mock.calls[0][0].data).not.toHaveProperty("e2eMeta");
+      });
+
+      it("rejects an e2e file with invalid metadata sent to an e2e bulk share", async () => {
+        libs.prisma.share.findUnique.mockResolvedValue(bulkShare(true));
+        const error = await rejection(
+          hooks.onUploadFinish({}, bulkFinish({ e2e: "1", e2eFileMeta: "plain.txt" }))
+        );
+        expect(error.status_code).toBe(400);
+      });
     });
   });
 });

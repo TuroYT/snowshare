@@ -863,7 +863,11 @@
       "paste_content_required_for_password_change": "Re-enter the content to change or remove the password of a protected paste.",
       "paste_password_required_for_content_change": "Enter a password (current or new) to change the content of a protected paste.",
       "password_unchanged": "The new password must differ from the current one",
-      "concurrent_update": "Your account changed while you were saving. Reload the page and try again."
+      "concurrent_update": "Your account changed while you were saving. Reload the page and try again.",
+      "e2e_invalid_payload": "The encrypted content is malformed. Reload the page and try again.",
+      "e2e_content_locked": "This share is end-to-end encrypted: its content cannot be changed.",
+      "e2e_key_required": "This share is end-to-end encrypted and the link has no key. Open the full link, including the part after #.",
+      "e2e_email_unavailable": "End-to-end encrypted shares cannot be sent by email from here. Send the full link yourself."
     },
     "file_protected": "Protected file",
     "file_count": "{{count}} files",
@@ -946,7 +950,9 @@
     "protected_file": "Password-protected file",
     "protected_paste": "Password-protected paste",
     "unavailable": "This share is no longer available",
-    "shared_via": "Shared via {{appName}}"
+    "shared_via": "Shared via {{appName}}",
+    "e2e_file": "Encrypted file",
+    "e2e_paste": "Encrypted paste"
   },
   "reverse_shares": {
     "title": "Upload requests",
@@ -1007,5 +1013,21 @@
   },
   "api_docs": {
     "title": "API reference"
+  },
+  "e2e": {
+    "toggle_label": "End-to-end encryption",
+    "toggle_desc_paste": "The text is encrypted in your browser. The server cannot read it.",
+    "toggle_desc_file": "Files, names and note are encrypted in your browser. The server cannot read them.",
+    "toggle_warning": "The key is only in the link. Keep the full link: without it, nobody can open the share, not even you.",
+    "success_notice": "End-to-end encrypted. The key is the part after # in this link and is stored nowhere else. Copy the whole link now: if you lose it, the share cannot be opened.",
+    "encrypt_error": "Encryption failed in this browser.",
+    "key_missing": "This share is end-to-end encrypted, but the link has no key. Open the full link, including the part after #.",
+    "key_invalid": "The key in the link does not open this share. Check that the link was copied in full.",
+    "badge": "End-to-end encrypted",
+    "profile_locked": "End-to-end encrypted: the content cannot be changed here. You can still change the password and the expiration.",
+    "profile_hidden": "Content hidden: only the full link (with its key) opens this share.",
+    "file_decrypt_error": "The file could not be decrypted. It may be damaged, or the key in the link is wrong.",
+    "preview_too_large": "This file is too large to preview. Download it instead.",
+    "meta_too_long": "The note or a file name is too long for an end-to-end encrypted share. Shorten it and try again."
   }
 }

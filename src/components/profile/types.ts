@@ -11,6 +11,8 @@ export type UserShare = {
   /** Destination URL; null for password-protected links (stored encrypted) */
   urlOriginal?: string | null;
   hasPassword: boolean;
+  /** End-to-end encrypted: content and file name are not readable here (key not stored) */
+  e2e?: boolean;
   createdAt: string;
   expiresAt?: string | null;
   maxViews?: number | null;

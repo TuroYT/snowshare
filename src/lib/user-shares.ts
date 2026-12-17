@@ -12,6 +12,7 @@ export const USER_SHARE_SELECT = {
   isBulk: true,
   paste: true,
   pasteEncrypted: true,
+  e2e: true,
   pastelanguage: true,
   urlOriginal: true,
   password: true,
@@ -32,6 +33,8 @@ type UserShareRow = Prisma.ShareGetPayload<{ select: typeof USER_SHARE_SELECT }>
  * - `fileName` replaces `filePath` (storage key is `<shareId>_<originalName>`)
  * - `urlOriginal` is null for password-protected links (it is stored encrypted)
  * - `paste` is null for encrypted pastes
+ * - end-to-end encrypted shares (`e2e`) expose neither content nor file name: the server only
+ *   holds ciphertext and neutral names
  */
 export function toUserShare({
   _count,
@@ -44,9 +47,9 @@ export function toUserShare({
 }: UserShareRow) {
   return {
     ...share,
-    paste: pasteEncrypted ? null : paste,
+    paste: pasteEncrypted || share.e2e ? null : paste,
     hasPassword: !!password,
-    fileName: filePath ? filePath.split("_").slice(1).join("_") : null,
+    fileName: filePath && !share.e2e ? filePath.split("_").slice(1).join("_") : null,
     urlOriginal: password ? null : urlOriginal,
     accessCount: _count.accessLogs,
   };

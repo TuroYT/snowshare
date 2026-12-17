@@ -863,7 +863,11 @@
       "paste_content_required_for_password_change": "Re-enter the content to change or remove the password of a protected paste.",
       "paste_password_required_for_content_change": "Inserisci una password (corrente o nuova) per cambiare il contenuto di una condivisione protetta.",
       "password_unchanged": "La nuova password deve essere diversa da quella attuale",
-      "concurrent_update": "Il tuo account è cambiato durante il salvataggio. Ricarica la pagina e riprova."
+      "concurrent_update": "Il tuo account è cambiato durante il salvataggio. Ricarica la pagina e riprova.",
+      "e2e_invalid_payload": "Il contenuto cifrato non è valido. Ricarica la pagina e riprova.",
+      "e2e_content_locked": "Questa condivisione è cifrata end-to-end: il suo contenuto non può essere modificato.",
+      "e2e_key_required": "Questa condivisione è cifrata end-to-end e il link non ha la chiave. Apri il link completo, compresa la parte dopo #.",
+      "e2e_email_unavailable": "Le condivisioni cifrate end-to-end non possono essere inviate per e-mail da qui. Invia tu il link completo."
     },
     "file_protected": "File protetto",
     "file_count": "{{count}} file",
@@ -946,7 +950,9 @@
     "protected_file": "File protetto da password",
     "protected_paste": "Testo incollato protetto da password",
     "unavailable": "Questa condivisione non è più disponibile",
-    "shared_via": "Condiviso tramite {{appName}}"
+    "shared_via": "Condiviso tramite {{appName}}",
+    "e2e_file": "File cifrato",
+    "e2e_paste": "Testo cifrato"
   },
   "shareform": {
     "show_password": "Mostra password",
@@ -1007,5 +1013,21 @@
   },
   "api_docs": {
     "title": "Riferimento API"
+  },
+  "e2e": {
+    "toggle_label": "Cifratura end-to-end",
+    "toggle_desc_paste": "Il testo viene cifrato nel tuo browser. Il server non può leggerlo.",
+    "toggle_desc_file": "File, nomi e nota vengono cifrati nel tuo browser. Il server non può leggerli.",
+    "toggle_warning": "La chiave è solo nel link. Conserva il link completo: senza di esso nessuno può aprire la condivisione, nemmeno tu.",
+    "success_notice": "Cifrato end-to-end. La chiave è la parte dopo # in questo link e non è salvata altrove. Copia ora il link completo: se lo perdi, la condivisione non potrà più essere aperta.",
+    "encrypt_error": "La cifratura non è riuscita in questo browser.",
+    "key_missing": "Questa condivisione è cifrata end-to-end, ma il link non ha la chiave. Apri il link completo, compresa la parte dopo #.",
+    "key_invalid": "La chiave nel link non apre questa condivisione. Controlla che il link sia stato copiato per intero.",
+    "badge": "Cifrato end-to-end",
+    "profile_locked": "Cifrato end-to-end: il contenuto non può essere modificato qui. Puoi comunque cambiare password e scadenza.",
+    "profile_hidden": "Contenuto nascosto: solo il link completo (con la chiave) apre questa condivisione.",
+    "file_decrypt_error": "Impossibile decifrare il file. Potrebbe essere danneggiato o la chiave nel link è sbagliata.",
+    "preview_too_large": "Questo file è troppo grande per l'anteprima. Scaricalo.",
+    "meta_too_long": "La nota o il nome di un file è troppo lungo per una condivisione crittografata end-to-end. Accorcialo e riprova."
   }
 }

@@ -23,6 +23,7 @@ type EditableShare = {
   urlOriginal: string | null;
   paste: string | null;
   pasteEncrypted: boolean;
+  e2e: boolean;
 };
 
 type ShareUpdateBody = {
@@ -70,6 +71,15 @@ function applyPasteUpdate(
   newPassword: string | null | undefined,
   updateData: Prisma.ShareUpdateInput
 ): NextResponse | null {
+  if (share.e2e) {
+    // The content is encrypted with a key the server never had: it cannot be edited here, and
+    // a password change only replaces the access check (the content does not depend on it)
+    if (data.paste !== undefined || data.pastelanguage !== undefined) {
+      return apiError(request, ErrorCode.E2E_CONTENT_LOCKED);
+    }
+    return null;
+  }
+
   if (data.paste !== undefined) {
     if (typeof data.paste !== "string" || data.paste.length > MAX_PASTE_SIZE) {
       return apiError(request, ErrorCode.PASTE_CONTENT_REQUIRED);
@@ -248,6 +258,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         urlOriginal: true,
         paste: true,
         pasteEncrypted: true,
+        e2e: true,
       },
     });
 

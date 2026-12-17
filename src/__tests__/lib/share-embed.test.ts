@@ -53,6 +53,66 @@ describe("truncateForEmbed", () => {
 });
 
 describe("buildShareEmbed", () => {
+  describe("end-to-end encrypted shares", () => {
+    const CIPHERTEXT = "e2e1." + "A".repeat(16) + "." + "B".repeat(40);
+
+    it("shows a neutral title for an e2e file and never the file name or note", () => {
+      const meta = buildShareEmbed(
+        share({ e2e: true, filePath: "cuid123_secret_plan.pdf", note: "do not leak" }),
+        "FILE",
+        SETTINGS,
+        "en"
+      );
+      expect(meta.title).toBe("Encrypted file");
+      expect(meta.description).toBe("Shared via SnowShare");
+      expect(JSON.stringify(meta)).not.toMatch(/secret_plan|do not leak/);
+    });
+
+    it("shows a neutral title for an e2e paste, even when the excerpt is enabled", () => {
+      const meta = buildShareEmbed(
+        share({ type: "PASTE", e2e: true, paste: CIPHERTEXT, pastelanguage: "PLAINTEXT" }),
+        "PASTE",
+        { ...SETTINGS, embedPasteExcerpt: true },
+        "en"
+      );
+      expect(meta.title).toBe("Encrypted paste");
+      expect(meta.description).toBe("Shared via SnowShare");
+      expect(JSON.stringify(meta)).not.toContain(CIPHERTEXT);
+    });
+
+    it("keeps the same neutral content in Open Graph and Twitter metadata", () => {
+      const meta = buildShareEmbed(share({ e2e: true }), "FILE", SETTINGS, "en");
+      expect(meta.openGraph).toMatchObject({ title: "Encrypted file" });
+      expect(meta.twitter).toMatchObject({ title: "Encrypted file" });
+    });
+
+    it("prefers the protected title when the e2e share also has a password", () => {
+      const meta = buildShareEmbed(share({ e2e: true, password: "hash" }), "FILE", SETTINGS, "en");
+      expect(meta.title).not.toBe("Encrypted file");
+      expect(meta.title).toBe(
+        buildShareEmbed(share({ password: "hash" }), "FILE", SETTINGS, "en").title
+      );
+    });
+
+    it("still reports an expired e2e share as unavailable", () => {
+      const meta = buildShareEmbed(
+        share({ e2e: true, expiresAt: new Date(Date.now() - 1000) }),
+        "FILE",
+        SETTINGS,
+        "en"
+      );
+      expect(meta.title).toBe(
+        buildShareEmbed(share({ expiresAt: new Date(Date.now() - 1000) }), "FILE", SETTINGS, "en")
+          .title
+      );
+    });
+
+    it("does not change the embed of a regular share", () => {
+      const meta = buildShareEmbed(share({ e2e: false }), "FILE", SETTINGS, "en");
+      expect(meta.title).toBe("report_final.pdf");
+    });
+  });
+
   it("shows the original file name and size of a public file", () => {
     const meta = buildShareEmbed(share({ note: "Q3 numbers" }), "FILE", SETTINGS, "en");
     expect(meta.title).toBe("report_final.pdf");

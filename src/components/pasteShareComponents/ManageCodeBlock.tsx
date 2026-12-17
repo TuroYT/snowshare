@@ -14,6 +14,16 @@ import ViewLimitSettings from "@/components/shareComponents/ViewLimitSettings";
 import ShareSuccess from "@/components/shareComponents/ShareSuccess";
 import ShareError from "@/components/shareComponents/ShareError";
 import SubmitButton from "@/components/shareComponents/SubmitButton";
+import E2eToggle from "@/components/shareComponents/E2eToggle";
+import { encryptJson, generateE2eKey, withKeyFragment } from "@/lib/client/e2e-crypto";
+
+/** Content of an end-to-end encrypted paste, encrypted as one JSON value. */
+export interface E2ePastePayload {
+  /** The text */
+  t: string;
+  /** Language (lowercase value of the select, or "") */
+  l: string;
+}
 
 const LANGUAGES = [
   { value: "javascript", label: "JavaScript" },
@@ -64,6 +74,10 @@ const ManageCodeBlock: React.FC<{
     setSuccessSlug,
     successSummary,
     setSuccessSummary,
+    e2e,
+    setE2e,
+    successE2e,
+    setSuccessE2e,
     clearSuccess,
     computeExpiresAt,
     resetAfterSuccess,
@@ -90,13 +104,35 @@ const ManageCodeBlock: React.FC<{
     setSuccess(null);
     const expiresAt = computeExpiresAt();
     try {
+      // End-to-end: the text and its language are encrypted here; the server gets ciphertext
+      // and a neutral language, and the key only goes into the link fragment
+      let content: { paste: string; pastelanguage: string; e2e?: true };
+      let keyFragment: string | null = null;
+      if (e2e) {
+        try {
+          const key = await generateE2eKey();
+          const payload: E2ePastePayload = { t: code, l: language };
+          content = {
+            paste: await encryptJson(key.key, payload),
+            pastelanguage: "PLAINTEXT",
+            e2e: true,
+          };
+          keyFragment = key.encoded;
+        } catch (encryptError) {
+          console.error("ManageCodeBlock: encryption failed:", encryptError);
+          setError(t("e2e.encrypt_error", "Encryption failed in this browser."));
+          return;
+        }
+      } else {
+        content = { paste: code, pastelanguage: language.toUpperCase() };
+      }
+
       const res = await fetch("/api/shares", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           type: "PASTE",
-          paste: code,
-          pastelanguage: language.toUpperCase(),
+          ...content,
           expiresAt,
           slug,
           password,
@@ -108,12 +144,15 @@ const ManageCodeBlock: React.FC<{
         setError(data?.error || t("pasteshare_ui.creation_error", "Failed to create share"));
       } else {
         const pasteShare = data?.share?.pasteShare;
+        const withKey = (url: string) => (keyFragment ? withKeyFragment(url, keyFragment) : url);
         if (pasteShare?.slug) {
-          setSuccess(`${window.location.origin}/p/${pasteShare.slug}`);
+          setSuccess(withKey(`${window.location.origin}/p/${pasteShare.slug}`));
           setSuccessSlug(pasteShare.slug);
-        } else if (pasteShare?.id) setSuccess(`${window.location.origin}/p/${pasteShare.id}`);
+        } else if (pasteShare?.id)
+          setSuccess(withKey(`${window.location.origin}/p/${pasteShare.id}`));
         else setSuccess(t("pasteshare_ui.created", "Share created"));
         setSuccessSummary(fullSummary);
+        setSuccessE2e(!!keyFragment);
         resetAfterSuccess();
       }
     } catch (error) {
@@ -135,6 +174,7 @@ const ManageCodeBlock: React.FC<{
           translationPrefix="pasteshare_ui"
           summary={successSummary}
           onNewShare={handleNewShare}
+          e2e={successE2e}
         />
       )}
 
@@ -172,6 +212,8 @@ const ManageCodeBlock: React.FC<{
           "Required to read the text, which is also encrypted with it."
         )}
       />
+
+      <E2eToggle enabled={e2e} setEnabled={setE2e} kind="paste" />
 
       <ShareOptions translationPrefix="pasteshare_ui" summary={summary}>
         <ExpirationSettings

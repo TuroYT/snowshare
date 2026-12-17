@@ -52,7 +52,14 @@ async function handleInfo(request: NextRequest, slug: string, password: string |
     requiresPassword: false,
     isBulk: false,
     note: result.share?.note ?? null,
+    // End-to-end encrypted: the real name, type and note are in e2eMeta (ciphertext) and
+    // fileSize is the encrypted size; the page decrypts both with the key from the link
+    ...e2eFields(result),
   });
+}
+
+function e2eFields(result: FileShareResult) {
+  return result.share?.e2e ? { e2e: true, e2eMeta: result.share.e2eMeta ?? null } : {};
 }
 
 function bulkInfoResponse(request: NextRequest, result: FileShareResult) {
@@ -63,6 +70,7 @@ function bulkInfoResponse(request: NextRequest, result: FileShareResult) {
     name: file.originalName,
     path: file.relativePath || file.originalName,
     size: Number(file.size),
+    ...(share.e2e ? { e2eMeta: file.e2eMeta ?? null } : {}),
   }));
 
   const locale = detectLocale(request);
@@ -78,6 +86,7 @@ function bulkInfoResponse(request: NextRequest, result: FileShareResult) {
     accessToken: share.password
       ? createDownloadToken(share.id, "access", getClientIp(request))
       : undefined,
+    ...e2eFields(result),
   });
 }
 

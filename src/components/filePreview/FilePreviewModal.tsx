@@ -64,6 +64,15 @@ const SUPPORTED_EXTENSIONS = new Set([
   "ogg",
 ]);
 
+function extensionOf(fileName: string): string {
+  return fileName.split(".").pop()?.toLowerCase() || "";
+}
+
+/** Whether the modal can show this file (from its name). */
+export function isPreviewable(fileName: string): boolean {
+  return SUPPORTED_EXTENSIONS.has(extensionOf(fileName));
+}
+
 export default function FilePreviewModal({
   isOpen,
   onClose,
@@ -72,8 +81,8 @@ export default function FilePreviewModal({
 }: Readonly<FilePreviewModalProps>) {
   const { t } = useTranslation();
   // Derived during render so the very first render already knows the file type
-  const fileExtension = fileName.split(".").pop()?.toLowerCase() || "";
-  const isSupported = SUPPORTED_EXTENSIONS.has(fileExtension);
+  const fileExtension = extensionOf(fileName);
+  const isSupported = isPreviewable(fileName);
 
   const error = isSupported
     ? null

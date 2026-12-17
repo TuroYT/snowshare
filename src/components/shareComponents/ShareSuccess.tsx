@@ -30,6 +30,8 @@ interface ShareSuccessProps {
   summary?: string;
   /** When provided, shows a button that dismisses this panel to start a new share */
   onNewShare?: () => void;
+  /** End-to-end encrypted share: the key is in the URL fragment and stored nowhere else */
+  e2e?: boolean;
 }
 
 function isValidEmail(email: string): boolean {
@@ -55,6 +57,7 @@ const ShareSuccess: React.FC<ShareSuccessProps> = ({
   translationPrefix,
   summary,
   onNewShare,
+  e2e = false,
 }) => {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
@@ -222,8 +225,18 @@ const ShareSuccess: React.FC<ShareSuccessProps> = ({
         </div>
         {summary && <p className="mt-2 text-xs text-[var(--foreground-muted)]">{summary}</p>}
 
-        {/* Email sending section — only shown when SMTP is enabled, user is logged in, and slug is available */}
-        {emailEnabled && isAuthenticated && !!slug && (
+        {e2e && (
+          <p className="mt-3 text-xs text-[var(--warning-text)] leading-relaxed">
+            {t(
+              "e2e.success_notice",
+              "End-to-end encrypted. The key is the part after # in this link and is stored nowhere else. Copy the whole link now: if you lose it, the share cannot be opened."
+            )}
+          </p>
+        )}
+
+        {/* Email sending section — only shown when SMTP is enabled, user is logged in, and slug is
+            available. Not for end-to-end encrypted shares: the key must not go through the server */}
+        {emailEnabled && isAuthenticated && !!slug && !e2e && (
           <div className="mt-4 bg-[var(--surface-hover)] border border-[var(--border)] rounded-[var(--radius)] p-3">
             <p className="text-sm font-medium text-[var(--foreground)] mb-2">
               {t("share_email.section_title", "Send by email")}

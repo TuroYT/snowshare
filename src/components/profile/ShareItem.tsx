@@ -67,7 +67,7 @@ function buildShareUpdate(share: UserShare, editForm: EditForm): UserShareUpdate
   const update: UserShareUpdate = {
     expiresAt: editForm.expiresAt ? new Date(editForm.expiresAt).toISOString() : null,
   };
-  if (share.type === "PASTE") {
+  if (share.type === "PASTE" && !share.e2e) {
     // Encrypted pastes come back without content: only send it when re-entered
     if (share.paste !== null || editForm.paste) update.paste = editForm.paste;
     update.pastelanguage = editForm.pastelanguage;
@@ -99,7 +99,15 @@ function ShareEditForm({
   const { t } = useTranslation();
   return (
     <div className="space-y-4 border-t border-[var(--border)] p-4 sm:p-5">
-      {share.type === "PASTE" && (
+      {share.e2e && (
+        <p className="text-xs text-[var(--foreground-muted)]">
+          {t(
+            "e2e.profile_locked",
+            "End-to-end encrypted: the content cannot be changed here. You can still change the password and the expiration."
+          )}
+        </p>
+      )}
+      {share.type === "PASTE" && !share.e2e && (
         <>
           <Textarea
             label={t("profile.label_content")}
@@ -218,13 +226,23 @@ function ShareBadges({
         <Badge variant="danger">{t("profile.view_limit_reached", "View Limit Reached")}</Badge>
       )}
       {share.hasPassword && <Badge variant="warning">{t("profile.protected", "Protected")}</Badge>}
+      {share.e2e && <Badge variant="muted">{t("e2e.badge", "End-to-end encrypted")}</Badge>}
     </>
   );
 }
 
 function ShareTargetPreview({ share }: Readonly<{ share: UserShare }>) {
+  const { t } = useTranslation();
   return (
     <div className="mt-1.5 text-sm text-[var(--foreground-muted)] truncate">
+      {share.e2e && (
+        <span>
+          {t(
+            "e2e.profile_hidden",
+            "Content hidden: only the full link (with its key) opens this share."
+          )}
+        </span>
+      )}
       {share.type === "FILE" && share.fileName && <span>{share.fileName}</span>}
       {share.type === "PASTE" && (
         <span className="font-mono text-xs">{share.paste?.substring(0, 100)}</span>
