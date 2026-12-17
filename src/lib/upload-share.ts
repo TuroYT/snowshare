@@ -124,6 +124,47 @@ function parseUploadMaxViews(raw: RawUploadOptions["maxViews"]): number | null {
   return parsed.value;
 }
 
+async function validateUploadSlug(
+  raw: RawUploadOptions["slug"],
+  checkAvailability: boolean
+): Promise<string | null> {
+  const slug = raw?.trim() || null;
+  if (!slug) return null;
+  if (!isValidSlug(slug)) throw new UploadError(400, ErrorCode.SLUG_INVALID);
+  if (checkAvailability) {
+    const existing = await prisma.share.findUnique({ where: { slug }, select: { id: true } });
+    if (existing) throw new UploadError(409, ErrorCode.SLUG_ALREADY_TAKEN);
+  }
+  return slug;
+}
+
+function validateUploadPassword(raw: RawUploadOptions["password"]): string | null {
+  const password = raw?.trim() || null;
+  if (
+    password &&
+    (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH)
+  ) {
+    throw new UploadError(400, ErrorCode.PASSWORD_INVALID_LENGTH, {
+      min: PASSWORD_MIN_LENGTH,
+      max: PASSWORD_MAX_LENGTH,
+    });
+  }
+  return password;
+}
+
+/**
+ * End-to-end encrypted shares keep their note inside the encrypted metadata: a plaintext note
+ * would defeat the point, so only ciphertext is accepted.
+ */
+function validateE2eOptions(raw: RawUploadOptions): { e2e: boolean; e2eMeta: string | null } {
+  const e2e = parseE2eFlag(raw.e2e);
+  const e2eMeta = raw.e2eMeta || null;
+  if (e2eMeta !== null && !(e2e && isE2eText(e2eMeta, E2E_META_MAX_LENGTH))) {
+    throw new UploadError(400, ErrorCode.E2E_INVALID_PAYLOAD);
+  }
+  return { e2e, e2eMeta };
+}
+
 /**
  * Validates and normalizes user-supplied share options (no hashing, cheap to call early).
  *
@@ -142,39 +183,15 @@ export async function validateUploadOptions(
   } = {}
 ): Promise<ValidatedUploadOptions> {
   const maxViews = parseUploadMaxViews(raw.maxViews);
-
-  const slug = raw.slug?.trim() || null;
-  if (slug && !isValidSlug(slug)) {
-    throw new UploadError(400, ErrorCode.SLUG_INVALID);
-  }
-  if (slug && checkSlugAvailability) {
-    const existing = await prisma.share.findUnique({ where: { slug }, select: { id: true } });
-    if (existing) throw new UploadError(409, ErrorCode.SLUG_ALREADY_TAKEN);
-  }
+  const slug = await validateUploadSlug(raw.slug, checkSlugAvailability);
 
   let expiresAt = parseRequestedExpiry(raw.expiresAt, anonExpiry);
   if (!context.isAuthenticated) {
     expiresAt = applyAnonExpiryLimit(expiresAt, anonExpiry);
   }
 
-  const password = raw.password?.trim() || null;
-  if (
-    password &&
-    (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH)
-  ) {
-    throw new UploadError(400, ErrorCode.PASSWORD_INVALID_LENGTH, {
-      min: PASSWORD_MIN_LENGTH,
-      max: PASSWORD_MAX_LENGTH,
-    });
-  }
-
-  // End-to-end encrypted shares keep their note inside the encrypted metadata: a plaintext
-  // note would defeat the point, so only ciphertext is accepted
-  const e2e = parseE2eFlag(raw.e2e);
-  const e2eMeta = raw.e2eMeta || null;
-  if (e2e ? e2eMeta !== null && !isE2eText(e2eMeta, E2E_META_MAX_LENGTH) : e2eMeta !== null) {
-    throw new UploadError(400, ErrorCode.E2E_INVALID_PAYLOAD);
-  }
+  const password = validateUploadPassword(raw.password);
+  const { e2e, e2eMeta } = validateE2eOptions(raw);
 
   return {
     slug,

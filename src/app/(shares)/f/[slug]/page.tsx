@@ -233,6 +233,105 @@ const GRANT_EXPIRY_MARGIN_MS = 60 * 1000;
 /** Download tokens live 15 minutes: renew them well before during a long E2E ZIP */
 const GRANT_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
+function FileShareHeader({
+  fileInfo,
+  useGiB,
+  t,
+}: Readonly<{ fileInfo: FileInfo; useGiB: boolean; t: TFunction }>) {
+  return (
+    <div className="mb-6">
+      <div className="flex flex-wrap gap-2 mb-3">
+        <Badge variant="muted">{t("file_download.badge", "File")}</Badge>
+        {fileInfo.e2e && <Badge variant="muted">{t("e2e.badge", "End-to-end encrypted")}</Badge>}
+      </div>
+      <h1 className="text-xl font-semibold text-[var(--foreground)] tracking-tight">
+        {fileInfo.filename ?? fileInfo.files?.[0]?.name ?? t("loading")}
+      </h1>
+      {fileInfo.isBulk && fileInfo.fileCount && (
+        <p className="text-sm text-[var(--foreground-muted)] mt-1">
+          {t("file_download.file_count", "{{count}} files", { count: fileInfo.fileCount })}
+        </p>
+      )}
+      {fileInfo.fileSize && (
+        <p className="text-sm text-[var(--foreground-muted)] mt-1">
+          {formatBytes(fileInfo.fileSize, useGiB)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function DownloadPanel({
+  fileInfo,
+  error,
+  loading,
+  formatFileSize,
+  onFileClick,
+  onFileDownload,
+  onPreview,
+  onDownload,
+  t,
+}: Readonly<{
+  fileInfo: FileInfo;
+  error: string;
+  loading: boolean;
+  formatFileSize: (bytes?: number) => string;
+  onFileClick: (f: FileListItem) => void;
+  onFileDownload: (f: FileListItem) => void;
+  onPreview: () => void;
+  onDownload: () => void;
+  t: TFunction;
+}>) {
+  return (
+    <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--radius-lg)] p-6 space-y-4">
+      {error && (
+        <Alert variant="danger" className="break-words">
+          {error}
+        </Alert>
+      )}
+
+      {/* Note / description */}
+      {fileInfo.note && (
+        <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-hover)] p-3">
+          <p className="text-xs font-medium text-[var(--foreground-muted)] mb-1">
+            {t("file_download.note", "Note")}
+          </p>
+          <p className="text-sm text-[var(--foreground)] whitespace-pre-wrap break-words">
+            {fileInfo.note}
+          </p>
+        </div>
+      )}
+
+      {/* Bulk: list of files (each downloadable individually) */}
+      {fileInfo.isBulk && fileInfo.files && fileInfo.files.length > 0 && (
+        <BulkFileList
+          files={fileInfo.files}
+          formatFileSize={formatFileSize}
+          onFileClick={onFileClick}
+          onFileDownload={onFileDownload}
+          t={t}
+        />
+      )}
+
+      {!fileInfo.isBulk && (
+        <Button variant="secondary" className="w-full" onClick={onPreview}>
+          {t("file_download.preview", "Preview")}
+        </Button>
+      )}
+
+      <Button onClick={onDownload} isLoading={loading} className="w-full">
+        {fileInfo.isBulk
+          ? t("file_download.download_all_zip", "Download all as ZIP")
+          : t("file_download.download")}
+      </Button>
+
+      <p className="text-xs text-[var(--foreground-muted)] text-center">
+        {t("file_download.disclaimer")}
+      </p>
+    </div>
+  );
+}
+
 export default function FileSharePage() {
   const { t } = useTranslation();
   const downloadGrantRef = useRef<DownloadGrant | null>(null);
@@ -653,29 +752,7 @@ export default function FileSharePage() {
           {!loadingInfo && !fileInfo && error && <ShareUnavailable message={error} />}
 
           {/* File header */}
-          {fileInfo && (
-            <div className="mb-6">
-              <div className="flex flex-wrap gap-2 mb-3">
-                <Badge variant="muted">{t("file_download.badge", "File")}</Badge>
-                {fileInfo.e2e && (
-                  <Badge variant="muted">{t("e2e.badge", "End-to-end encrypted")}</Badge>
-                )}
-              </div>
-              <h1 className="text-xl font-semibold text-[var(--foreground)] tracking-tight">
-                {fileInfo.filename ?? fileInfo.files?.[0]?.name ?? t("loading")}
-              </h1>
-              {fileInfo.isBulk && fileInfo.fileCount && (
-                <p className="text-sm text-[var(--foreground-muted)] mt-1">
-                  {t("file_download.file_count", "{{count}} files", { count: fileInfo.fileCount })}
-                </p>
-              )}
-              {fileInfo.fileSize && (
-                <p className="text-sm text-[var(--foreground-muted)] mt-1">
-                  {formatBytes(fileInfo.fileSize, useGiB)}
-                </p>
-              )}
-            </div>
-          )}
+          {fileInfo && <FileShareHeader fileInfo={fileInfo} useGiB={useGiB} t={t} />}
 
           {/* Password gate */}
           {fileInfo?.requiresPassword && !passwordSubmitted && (
@@ -691,55 +768,17 @@ export default function FileSharePage() {
 
           {/* Download area */}
           {fileInfo && (!fileInfo.requiresPassword || passwordSubmitted) && (
-            <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[var(--radius-lg)] p-6 space-y-4">
-              {/* Error message inside download area */}
-              {error && (
-                <Alert variant="danger" className="break-words">
-                  {error}
-                </Alert>
-              )}
-
-              {/* Note / description */}
-              {fileInfo.note && (
-                <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-hover)] p-3">
-                  <p className="text-xs font-medium text-[var(--foreground-muted)] mb-1">
-                    {t("file_download.note", "Note")}
-                  </p>
-                  <p className="text-sm text-[var(--foreground)] whitespace-pre-wrap break-words">
-                    {fileInfo.note}
-                  </p>
-                </div>
-              )}
-
-              {/* Bulk: list of files (each downloadable individually) */}
-              {fileInfo.isBulk && fileInfo.files && fileInfo.files.length > 0 && (
-                <BulkFileList
-                  files={fileInfo.files}
-                  formatFileSize={formatFileSize}
-                  onFileClick={handleFileClick}
-                  onFileDownload={handleFileDownload}
-                  t={t}
-                />
-              )}
-
-              {/* Single file preview button */}
-              {!fileInfo.isBulk && (
-                <Button variant="secondary" className="w-full" onClick={handleSingleFilePreview}>
-                  {t("file_download.preview", "Preview")}
-                </Button>
-              )}
-
-              <Button onClick={() => handleDownload()} isLoading={loading} className="w-full">
-                {fileInfo.isBulk
-                  ? t("file_download.download_all_zip", "Download all as ZIP")
-                  : t("file_download.download")}
-              </Button>
-
-              {/* Disclaimer */}
-              <p className="text-xs text-[var(--foreground-muted)] text-center">
-                {t("file_download.disclaimer")}
-              </p>
-            </div>
+            <DownloadPanel
+              fileInfo={fileInfo}
+              error={error}
+              loading={loading}
+              formatFileSize={formatFileSize}
+              onFileClick={handleFileClick}
+              onFileDownload={handleFileDownload}
+              onPreview={handleSingleFilePreview}
+              onDownload={() => handleDownload()}
+              t={t}
+            />
           )}
         </div>
       </main>

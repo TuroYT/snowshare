@@ -59,6 +59,18 @@ function parseNewPassword(request: NextRequest, value: unknown): string | null |
   return value;
 }
 
+/** Checks the new paste content and language, when given; returns an error response or null. */
+function validatePasteFields(request: NextRequest, data: ShareUpdateBody): NextResponse | null {
+  const { paste, pastelanguage } = data;
+  if (paste !== undefined && (typeof paste !== "string" || paste.length > MAX_PASTE_SIZE)) {
+    return apiError(request, ErrorCode.PASTE_CONTENT_REQUIRED);
+  }
+  if (pastelanguage !== undefined && !isValidPasteLanguage(pastelanguage as string)) {
+    return apiError(request, ErrorCode.PASTE_LANGUAGE_INVALID);
+  }
+  return null;
+}
+
 /**
  * Applies the paste content and language changes, or returns an error response.
  * Encrypted pastes work like protected links: changing the content or the password of one
@@ -80,16 +92,9 @@ function applyPasteUpdate(
     return null;
   }
 
-  if (data.paste !== undefined) {
-    if (typeof data.paste !== "string" || data.paste.length > MAX_PASTE_SIZE) {
-      return apiError(request, ErrorCode.PASTE_CONTENT_REQUIRED);
-    }
-  }
-
+  const invalid = validatePasteFields(request, data);
+  if (invalid) return invalid;
   if (data.pastelanguage !== undefined) {
-    if (!isValidPasteLanguage(data.pastelanguage as string)) {
-      return apiError(request, ErrorCode.PASTE_LANGUAGE_INVALID);
-    }
     updateData.pastelanguage = data.pastelanguage as $Enums.pasteType;
   }
 

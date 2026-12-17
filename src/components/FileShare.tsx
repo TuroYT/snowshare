@@ -262,76 +262,269 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
     return baseMetadata;
   };
 
+  /** Returns the error to show for the current selection, or null when it can be sent. */
+  const selectionError = (): string | null => {
+    if (files.length === 0) {
+      return t("fileshare.file_required", "At least one file is required");
+    }
+    if (files.length === 1) {
+      const fileError = validateFile(files[0].file);
+      if (fileError) return fileError;
+    }
+    const maxTotalMB = (isAuthenticated ? maxFileSizeAuth : maxFileSizeAnon) / (1024 * 1024);
+    if (files.reduce((sum, f) => sum + storedSize(f.file.size), 0) > maxTotalMB * 1024 * 1024) {
+      return t(
+        "fileshare.total_size_too_large",
+        "Total size exceeds limit (max {{max}} {{unit}})",
+        {
+          max: convertFromMB(maxTotalMB, useGiB),
+          unit: useGiB ? "GiB" : "MiB",
+        }
+      );
+    }
+    return null;
+  };
+
+  /** A retry joins the existing bulk share, encrypted or not like its first files. */
+  const resolveE2eKey = async (): Promise<E2eKey | null> => {
+    if (bulkShareRef.current) return bulkShareRef.current.e2eKey;
+    return e2e ? generateE2eKey() : null;
+  };
+
+  const uploadSingleFile = async (
+    key: E2eKey | null,
+    baseMetadata: Record<string, string>,
+    encrypted: EncryptedFile | null,
+    networkErrorMessage: string
+  ) => {
+    const file = files[0].file;
+    // End-to-end: the server only sees a neutral name and type
+    const metadata = {
+      ...baseMetadata,
+      filename: key ? "file.bin" : file.name,
+      filetype: key ? "application/octet-stream" : file.type || "application/octet-stream",
+      isBulk: "false",
+    };
+    let shareSlug: string | null = null;
+
+    await startUpload({
+      file,
+      metadata,
+      encrypted: encrypted ?? undefined,
+      translateErrorCode,
+      networkErrorMessage,
+      onProgress: (bytesUploaded, bytesTotal) => {
+        const total = bytesTotal || file.size;
+        if (total > 0) {
+          progressRef.current?.setProgress(Math.round((bytesUploaded / total) * 100));
+        }
+      },
+      onAfterResponse: (headers) => {
+        if (headers.shareSlug) shareSlug = headers.shareSlug;
+      },
+      onSuccess: () => {
+        if (!shareSlug) {
+          setError(networkErrorMessage);
+          setLoading(false);
+          return;
+        }
+        finishAndReset(shareSlug, key);
+      },
+      onError: (message) => {
+        setError(message);
+        setLoading(false);
+      },
+    });
+  };
+
+  /** Tus metadata of one file of a bulk share; an end-to-end share gets neutral names. */
+  const buildBulkFileMetadata = async (
+    fileWithPath: FileWithPath,
+    position: { index: number; alreadyAdded: number },
+    key: E2eKey | null,
+    encrypted: EncryptedFile | undefined,
+    baseMetadata: Record<string, string>
+  ): Promise<Record<string, string>> => {
+    const { file, relativePath } = fileWithPath;
+    const metadata: Record<string, string> = {
+      ...baseMetadata,
+      filename: file.name,
+      filetype: file.type || "application/octet-stream",
+      relativePath,
+      isBulk: "true",
+      fileIndex: position.index.toString(),
+      totalFiles: files.length.toString(),
+    };
+    if (!key || !encrypted) return metadata;
+    // Neutral name and path for the server; the real ones travel encrypted
+    const neutralName = `file-${position.alreadyAdded + position.index + 1}.bin`;
+    const fileMeta: E2eFileMeta = {
+      n: file.name,
+      p: relativePath,
+      m: file.type || "application/octet-stream",
+      s: file.size,
+      h: encrypted.headerId,
+    };
+    return {
+      ...metadata,
+      filename: neutralName,
+      relativePath: neutralName,
+      filetype: "application/octet-stream",
+      e2eFileMeta: await encryptJson(key.key, fileMeta),
+    };
+  };
+
+  /**
+   * Files before the failed one are already stored under the share link: keep that link and
+   * leave only the files still to send selected, so a retry does not duplicate them.
+   */
+  const keepPartialShare = (
+    share: { shareId: string; slug: string },
+    progress: { added: number; total: number; failedIndex: number },
+    key: E2eKey | null,
+    fileError: string
+  ) => {
+    const { added, total, failedIndex } = progress;
+    bulkShareRef.current = { ...share, added, e2eKey: key };
+    setError(
+      `${fileError} ${t(
+        "fileshare.partial_share",
+        "{{added}} of {{total}} files were added to the share link. Retry to send the remaining files.",
+        { added, total }
+      )}`
+    );
+    setSuccess(shareUrl(share.slug, key));
+    setSuccessSlug(share.slug);
+    setSuccessSummary(fullSummary);
+    setSuccessE2e(!!key);
+    setFiles(files.slice(failedIndex));
+  };
+
+  const uploadBulkFiles = async (
+    key: E2eKey | null,
+    baseMetadata: Record<string, string>,
+    networkErrorMessage: string
+  ) => {
+    // On a retry, files already stored under the share are not part of `files` any more
+    const alreadyAdded = bulkShareRef.current?.added ?? 0;
+    const totalCount = alreadyAdded + files.length;
+    let shareSlug: string | null = bulkShareRef.current?.slug ?? null;
+    let shareId: string | null = bulkShareRef.current?.shareId ?? null;
+    // Progress counts the bytes actually sent (encrypted ones for an E2E share)
+    const sentSize = (size: number) => (key ? encryptedSize(size) : size);
+    const totalToSend = files.reduce((sum, f) => sum + sentSize(f.file.size), 0);
+
+    const uploadNextFile = async (index: number): Promise<void> => {
+      if (index >= files.length) {
+        finishAndReset(shareSlug, key);
+        return;
+      }
+      const file = files[index].file;
+      const encrypted = key ? new EncryptedFile(file, key.key) : undefined;
+      const metadata = await buildBulkFileMetadata(
+        files[index],
+        { index, alreadyAdded },
+        key,
+        encrypted,
+        baseMetadata
+      );
+      if (shareId) metadata.bulkShareId = shareId;
+
+      const bytesUploadedSoFar = files
+        .slice(0, index)
+        .reduce((sum, f) => sum + sentSize(f.file.size), 0);
+      let fileProcessed = false;
+      let fileErrored = false;
+      const fileLabel = `${t("fileshare.file", "File")} ${index + 1}`;
+
+      await startUpload({
+        file,
+        metadata,
+        encrypted,
+        translateErrorCode,
+        networkErrorMessage,
+        onProgress: (bytesUploaded) => {
+          if (totalToSend > 0) {
+            const percent = Math.round(((bytesUploadedSoFar + bytesUploaded) / totalToSend) * 100);
+            progressRef.current?.setProgress(Math.min(percent, 100));
+          }
+        },
+        onAfterResponse: (headers) => {
+          if (headers.shareSlug) {
+            shareSlug = headers.shareSlug;
+            fileProcessed = true;
+          }
+          if (headers.shareId) shareId = headers.shareId;
+        },
+        onSuccess: () => {
+          if (!fileProcessed) {
+            setError(`${fileLabel}: ${networkErrorMessage}`);
+            setLoading(false);
+          }
+        },
+        onError: (message) => {
+          fileErrored = true;
+          setLoading(false);
+          if (!shareSlug || !shareId) {
+            setError(`${fileLabel}: ${message}`);
+            return;
+          }
+          keepPartialShare(
+            { shareId, slug: shareSlug },
+            { added: alreadyAdded + index, total: totalCount, failedIndex: index },
+            key,
+            `${fileLabel}: ${message}`
+          );
+        },
+      });
+
+      if (fileProcessed && !fileErrored) await uploadNextFile(index + 1);
+    };
+
+    await uploadNextFile(0);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
     setError(null);
     setSuccess(null);
 
-    if (files.length === 0) {
-      setError(t("fileshare.file_required", "At least one file is required"));
-      return;
-    }
-
-    if (files.length === 1) {
-      const fileError = validateFile(files[0].file);
-      if (fileError) {
-        setError(fileError);
-        return;
-      }
-    }
-
-    const maxTotalMB = isAuthenticated
-      ? maxFileSizeAuth / (1024 * 1024)
-      : maxFileSizeAnon / (1024 * 1024);
-    const maxTotalBytes = maxTotalMB * 1024 * 1024;
-
-    if (files.reduce((sum, f) => sum + storedSize(f.file.size), 0) > maxTotalBytes) {
-      const maxValue = convertFromMB(maxTotalMB, useGiB);
-      const unit = useGiB ? "GiB" : "MiB";
-      setError(
-        t("fileshare.total_size_too_large", "Total size exceeds limit (max {{max}} {{unit}})", {
-          max: maxValue,
-          unit,
-        })
-      );
+    const invalid = selectionError();
+    if (invalid) {
+      setError(invalid);
       return;
     }
 
     setLoading(true);
-
     const networkErrorMessage = t(
       "fileshare.network_error",
       "Network error — could not create share"
     );
+    const fail = (message: string) => {
+      setError(message);
+      setLoading(false);
+    };
 
     try {
-      // A retry joins the existing bulk share, encrypted or not like its first files
       let key: E2eKey | null;
       try {
-        key = bulkShareRef.current
-          ? bulkShareRef.current.e2eKey
-          : e2e
-            ? await generateE2eKey()
-            : null;
+        key = await resolveE2eKey();
       } catch (keyError) {
         console.error("FileShare: cannot create an encryption key:", keyError);
-        setError(t("e2e.encrypt_error", "Encryption failed in this browser."));
-        setLoading(false);
+        fail(t("e2e.encrypt_error", "Encryption failed in this browser."));
         return;
       }
 
       // A single remaining file after a partial failure still joins the existing bulk share
       const isSingle = files.length === 1 && !bulkShareRef.current;
-
       if (key && !e2eMetadataFits(note.trim().slice(0, MAX_NOTE_LENGTH), files, isSingle)) {
-        setError(
+        fail(
           t(
             "e2e.meta_too_long",
             "The note or a file name is too long for an end-to-end encrypted share. Shorten it and try again."
           )
         );
-        setLoading(false);
         return;
       }
       // Created before the metadata, which records its header to bind the name to the content
@@ -343,179 +536,13 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
       );
 
       if (isSingle) {
-        const file = files[0].file;
-
-        // End-to-end: the server only sees a neutral name and type
-        const metadata = {
-          ...baseMetadata,
-          filename: key ? "file.bin" : file.name,
-          filetype: key ? "application/octet-stream" : file.type || "application/octet-stream",
-          isBulk: "false",
-        };
-
-        let shareSlug: string | null = null;
-
-        await startUpload({
-          file,
-          metadata,
-          encrypted: singleEncrypted ?? undefined,
-          translateErrorCode,
-          networkErrorMessage,
-          onProgress: (bytesUploaded, bytesTotal) => {
-            const total = bytesTotal || file.size;
-            if (total > 0) {
-              progressRef.current?.setProgress(Math.round((bytesUploaded / total) * 100));
-            }
-          },
-          onAfterResponse: (headers) => {
-            if (headers.shareSlug) {
-              shareSlug = headers.shareSlug;
-            }
-          },
-          onSuccess: () => {
-            if (!shareSlug) {
-              setError(networkErrorMessage);
-              setLoading(false);
-              return;
-            }
-            finishAndReset(shareSlug, key);
-          },
-          onError: (message) => {
-            setError(message);
-            setLoading(false);
-          },
-        });
+        await uploadSingleFile(key, baseMetadata, singleEncrypted, networkErrorMessage);
       } else {
-        // On a retry, files already stored under the share are not part of `files` any more
-        const alreadyAdded = bulkShareRef.current?.added ?? 0;
-        const totalCount = alreadyAdded + files.length;
-        let shareSlug: string | null = bulkShareRef.current?.slug ?? null;
-        let shareId: string | null = bulkShareRef.current?.shareId ?? null;
-
-        const uploadNextFile = async (index: number): Promise<void> => {
-          if (index >= files.length) {
-            finishAndReset(shareSlug, key);
-            return;
-          }
-
-          const fileWithPath = files[index];
-          const file = fileWithPath.file;
-
-          const metadata: Record<string, string> = {
-            ...baseMetadata,
-            filename: file.name,
-            filetype: file.type || "application/octet-stream",
-            relativePath: fileWithPath.relativePath,
-            isBulk: "true",
-            fileIndex: index.toString(),
-            totalFiles: files.length.toString(),
-          };
-          const encrypted = key ? new EncryptedFile(file, key.key) : undefined;
-          if (key && encrypted) {
-            // Neutral name and path for the server; the real ones travel encrypted
-            const neutralName = `file-${alreadyAdded + index + 1}.bin`;
-            const fileMeta: E2eFileMeta = {
-              n: file.name,
-              p: fileWithPath.relativePath,
-              m: file.type || "application/octet-stream",
-              s: file.size,
-              h: encrypted.headerId,
-            };
-            metadata.filename = neutralName;
-            metadata.relativePath = neutralName;
-            metadata.filetype = "application/octet-stream";
-            metadata.e2eFileMeta = await encryptJson(key.key, fileMeta);
-          }
-
-          if (shareId) {
-            metadata.bulkShareId = shareId;
-          }
-
-          // Progress counts the bytes actually sent (encrypted ones for an E2E share)
-          const sentSize = (size: number) => (key ? encryptedSize(size) : size);
-          const totalToSend = files.reduce((sum, f) => sum + sentSize(f.file.size), 0);
-          let bytesUploadedSoFar = 0;
-          for (let i = 0; i < index; i++) {
-            bytesUploadedSoFar += sentSize(files[i].file.size);
-          }
-
-          let fileProcessed = false;
-          let fileErrored = false;
-
-          await startUpload({
-            file,
-            metadata,
-            encrypted,
-            translateErrorCode,
-            networkErrorMessage,
-            onProgress: (bytesUploaded) => {
-              const overallProgress = bytesUploadedSoFar + bytesUploaded;
-              if (totalToSend > 0) {
-                const percent = Math.round((overallProgress / totalToSend) * 100);
-                progressRef.current?.setProgress(Math.min(percent, 100));
-              }
-            },
-            onAfterResponse: (headers) => {
-              if (headers.shareSlug) {
-                shareSlug = headers.shareSlug;
-                fileProcessed = true;
-              }
-              if (headers.shareId) {
-                shareId = headers.shareId;
-              }
-            },
-            onSuccess: () => {
-              if (!fileProcessed) {
-                setError(`${t("fileshare.file", "File")} ${index + 1}: ${networkErrorMessage}`);
-                setLoading(false);
-              }
-            },
-            onError: (message) => {
-              fileErrored = true;
-              const fileError = `${t("fileshare.file", "File")} ${index + 1}: ${message}`;
-              setLoading(false);
-              if (!shareSlug || !shareId) {
-                setError(fileError);
-                return;
-              }
-              bulkShareRef.current = {
-                shareId,
-                slug: shareSlug,
-                added: alreadyAdded + index,
-                e2eKey: key,
-              };
-              // Files before this one are already stored under the share link: keep that link
-              // and leave only the files still to send selected, so a retry does not duplicate them.
-              setError(
-                `${fileError} ${t(
-                  "fileshare.partial_share",
-                  "{{added}} of {{total}} files were added to the share link. Retry to send the remaining files.",
-                  { added: alreadyAdded + index, total: totalCount }
-                )}`
-              );
-              setSuccess(shareUrl(shareSlug, key));
-              setSuccessSlug(shareSlug);
-              setSuccessSummary(fullSummary);
-              setSuccessE2e(!!key);
-              setFiles(files.slice(index));
-            },
-          });
-
-          if (fileProcessed && !fileErrored) {
-            await uploadNextFile(index + 1);
-          }
-        };
-
-        await uploadNextFile(0);
+        await uploadBulkFiles(key, baseMetadata, networkErrorMessage);
       }
     } catch (error) {
       console.error("FileShare error:", error);
-      if (error instanceof Error && error.message) {
-        setError(error.message);
-      } else {
-        setError(networkErrorMessage);
-      }
-      setLoading(false);
+      fail(error instanceof Error && error.message ? error.message : networkErrorMessage);
     }
   };
 

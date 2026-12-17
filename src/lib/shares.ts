@@ -256,6 +256,30 @@ export interface CreatePasteShareParams {
   e2e?: boolean;
 }
 
+/** Checks the paste content (plaintext or end-to-end ciphertext) and its language. */
+function validatePasteContent(
+  paste: unknown,
+  pastelanguage: unknown,
+  e2e: boolean
+): ShareCreationResult | null {
+  if (typeof paste !== "string" || paste.length < 1) {
+    return { errorCode: ErrorCode.PASTE_CONTENT_EMPTY };
+  }
+  if (e2e && !isE2eText(paste, maxE2ePasteLength(MAX_PASTE_SIZE))) {
+    return { errorCode: ErrorCode.E2E_INVALID_PAYLOAD };
+  }
+  if (!e2e && paste.length > MAX_PASTE_SIZE) {
+    return {
+      errorCode: ErrorCode.FILE_TOO_LARGE,
+      params: { maxSizeMB: Math.round(MAX_PASTE_SIZE / (1024 * 1024)) },
+    };
+  }
+  if (typeof pastelanguage !== "string" || !isValidPasteLanguage(pastelanguage)) {
+    return { errorCode: ErrorCode.PASTE_LANGUAGE_INVALID };
+  }
+  return null;
+}
+
 export async function createPasteShare(
   params: CreatePasteShareParams
 ): Promise<ShareCreationResult> {
@@ -264,23 +288,8 @@ export async function createPasteShare(
   const e2e = params.e2e === true;
   let { slug, password } = params;
 
-  if (typeof paste !== "string" || paste.length < 1) {
-    return { errorCode: ErrorCode.PASTE_CONTENT_EMPTY };
-  }
-  if (e2e) {
-    if (!isE2eText(paste, maxE2ePasteLength(MAX_PASTE_SIZE))) {
-      return { errorCode: ErrorCode.E2E_INVALID_PAYLOAD };
-    }
-  } else if (paste.length > MAX_PASTE_SIZE) {
-    return {
-      errorCode: ErrorCode.FILE_TOO_LARGE,
-      params: { maxSizeMB: Math.round(MAX_PASTE_SIZE / (1024 * 1024)) },
-    };
-  }
-
-  if (typeof pastelanguage !== "string" || !isValidPasteLanguage(pastelanguage)) {
-    return { errorCode: ErrorCode.PASTE_LANGUAGE_INVALID };
-  }
+  const contentError = validatePasteContent(paste, pastelanguage, e2e);
+  if (contentError) return contentError;
 
   const typeError = validateOptionalStrings(slug, password);
   if (typeError) return typeError;

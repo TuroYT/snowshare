@@ -349,6 +349,36 @@ export async function getOwnedBulkShare(
   return share;
 }
 
+/**
+ * Returns the share a finished upload belongs to: the existing bulk share for a subsequent
+ * file, or a new share. `created` tells the caller to roll the new share back on failure.
+ */
+async function resolveTargetShare(
+  libs: TusLibs,
+  metadata: UploadMetadata,
+  context: TusUploadContext,
+  { isBulk, size }: { isBulk: boolean; size: number }
+): Promise<{ share: ShareRecord; e2eMeta: string | null; created: boolean }> {
+  const bulkShareId = metadata.bulkShareId || "";
+  if (isBulk && bulkShareId) {
+    const share = await getOwnedBulkShare(libs, bulkShareId, context);
+    return { share, e2eMeta: resolveE2eFileMeta(metadata, !!share.e2e, isBulk), created: false };
+  }
+  const options = await libs.resolveUploadOptions(rawUploadOptions(metadata), context, {
+    anonExpiry: "clamp",
+  });
+  const e2eMeta = resolveE2eFileMeta(metadata, parseE2eFlag(metadata.e2e), isBulk);
+  const share = await libs.createFileShareRecord(options, context, { isBulk, size });
+  return { share, e2eMeta, created: true };
+}
+
+/** Removes the tus metadata file of a stored upload (already gone is fine). */
+async function removeTusMetadata(tusFilePath: string): Promise<void> {
+  await unlink(`${tusFilePath}.json`).catch((error) => {
+    if (error.code !== "ENOENT") console.error("[Upload] Failed to remove tus metadata:", error);
+  });
+}
+
 /** Links the stored file to its share; removes the file from storage if that fails. */
 export async function recordStoredFile(
   libs: Pick<TusLibs, "prisma" | "deleteFromStorage">,
@@ -476,7 +506,6 @@ export function createTusHooks({ loadLibs, getRequestContext, tusTempDir }: TusH
 
       const filename = metadata.filename || "upload";
       const isBulk = metadata.isBulk === "true";
-      const bulkShareId = metadata.bulkShareId || "";
       const size = upload.size ?? upload.offset ?? 0;
       const tusFilePath = path.join(tusTempDir, upload.id);
 
@@ -488,26 +517,13 @@ export function createTusHooks({ loadLibs, getRequestContext, tusTempDir }: TusH
         // The creation check reserves nothing: other shares may have been stored since
         await assertWithinLimits(libs, context, size);
 
-        let share: ShareRecord;
-        let e2eMeta: string | null;
-        if (isBulk && bulkShareId) {
-          share = await getOwnedBulkShare(libs, bulkShareId, context);
-          e2eMeta = resolveE2eFileMeta(metadata, !!share.e2e, isBulk);
-        } else {
-          const options = await libs.resolveUploadOptions(rawUploadOptions(metadata), context, {
-            anonExpiry: "clamp",
-          });
-          e2eMeta = resolveE2eFileMeta(metadata, parseE2eFlag(metadata.e2e), isBulk);
-          share = await libs.createFileShareRecord(options, context, { isBulk, size });
-          createdShareId = share.id;
-        }
+        const target = await resolveTargetShare(libs, metadata, context, { isBulk, size });
+        const { share, e2eMeta } = target;
+        if (target.created) createdShareId = share.id;
 
         const finalFileName = libs.generateSafeFilename(filename, share.id, { unique: isBulk });
         await libs.moveToStorage(tusFilePath, finalFileName);
-        await unlink(`${tusFilePath}.json`).catch((error) => {
-          if (error.code !== "ENOENT")
-            console.error("[Upload] Failed to remove tus metadata:", error);
-        });
+        await removeTusMetadata(tusFilePath);
 
         await recordStoredFile(libs, share, finalFileName, {
           filename,
