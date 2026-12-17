@@ -6,6 +6,7 @@ import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 import { detectLocale, translate } from "@/lib/i18n-server";
 import { renderResetEmail, renderShareEmail, renderVerifyEmail } from "@/lib/email-templates";
 import { isEmailEnabled } from "@/lib/email";
+import { decryptSettingsSecrets } from "@/lib/settings-secrets";
 import nodemailer from "nodemailer";
 
 type TestPayload = {
@@ -100,7 +101,7 @@ export async function POST(request: NextRequest) {
   try {
     const payload = (await request.json()) as TestPayload;
 
-    const settings = (await prisma.settings.findFirst({
+    const rawSettings = (await prisma.settings.findFirst({
       select: {
         appName: true,
         smtpHost: true,
@@ -112,6 +113,7 @@ export async function POST(request: NextRequest) {
         emailTemplatesLocale: true,
       },
     })) as SmtpSettings | null;
+    const settings = rawSettings && decryptSettingsSecrets(rawSettings);
 
     if (!settings?.smtpHost) {
       return apiError(request, ErrorCode.EMAIL_NOT_CONFIGURED);
