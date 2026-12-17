@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import "./globals.css";
-import NextAuthProvider from "@/components/NextAuthProvider";
+import NextAuthProvider, { LanguageSync } from "@/components/NextAuthProvider";
 import { ThemeInitializer } from "@/components/ThemeInitializer";
 import { Toaster } from "@/components/ui/Toast";
 import PlausibleProvider from "next-plausible";
@@ -66,6 +66,7 @@ export default function RootLayout({
           <NextAuthProvider>
             <Suspense fallback={<LoadingScreen />}>
               <ThemeInitializer>{children}</ThemeInitializer>
+              <LanguageSync />
             </Suspense>
             <Toaster />
           </NextAuthProvider>
