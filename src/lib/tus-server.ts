@@ -100,6 +100,8 @@ export interface TusLibs {
     options: { unique?: boolean }
   ): string;
   moveToStorage(tempPath: string, key: string): Promise<void>;
+  normalizeRelativePath(relativePath: string): string;
+  validateFilePath(filePath: string): boolean;
   deleteFromStorage(key: string): Promise<unknown>;
   emitShareEvent(event: "share.created", share: ShareRecord): Promise<unknown>;
   rollbackShare(shareId: string): Promise<void>;
@@ -265,6 +267,23 @@ export function isBulkSubsequentFile(metadata: UploadMetadata): boolean {
   );
 }
 
+/**
+ * Relative path of a bulk file (normalized the same way as the multipart bulk routes).
+ * Throws FILENAME_INVALID (400) for a path that escapes the share or is absolute.
+ */
+export function resolveBulkRelativePath(
+  libs: Pick<TusLibs, "normalizeRelativePath" | "validateFilePath">,
+  metadata: UploadMetadata
+): string {
+  const relativePath = libs.normalizeRelativePath(
+    metadata.relativePath || metadata.filename || "upload"
+  );
+  if (!libs.validateFilePath(relativePath)) {
+    throw tusError(400, JSON.stringify({ error: "FILENAME_INVALID" }));
+  }
+  return relativePath;
+}
+
 export function rawUploadOptions(metadata: UploadMetadata): RawUploadOptions {
   return {
     slug: metadata.slug,
@@ -376,6 +395,12 @@ export function createTusHooks({ loadLibs, getRequestContext, tusTempDir }: TusH
           await assertWithinLimits(libs, context, upload.size as number);
         }
 
+        // Same rule as the multipart bulk routes: refuse an invalid path before any byte is stored
+        const bulkPath: Record<string, string> =
+          metadata.isBulk === "true"
+            ? { relativePath: resolveBulkRelativePath(libs, metadata) }
+            : {};
+
         if (!isBulkSubsequentFile(metadata)) {
           await libs.validateUploadOptions(rawUploadOptions(metadata), context, {
             anonExpiry: "clamp",
@@ -386,6 +411,7 @@ export function createTusHooks({ loadLibs, getRequestContext, tusTempDir }: TusH
         return {
           metadata: {
             ...metadata,
+            ...bulkPath,
             [CTX_IP]: context.clientIp,
             [CTX_USER]: context.userId || "",
             [CTX_AUTH]: context.isAuthenticated ? "1" : "0",
@@ -409,12 +435,14 @@ export function createTusHooks({ loadLibs, getRequestContext, tusTempDir }: TusH
       const filename = metadata.filename || "upload";
       const isBulk = metadata.isBulk === "true";
       const bulkShareId = metadata.bulkShareId || "";
-      const relativePath = metadata.relativePath || filename;
       const size = upload.size ?? upload.offset ?? 0;
       const tusFilePath = path.join(tusTempDir, upload.id);
 
       let createdShareId: string | null = null;
       try {
+        const relativePath = isBulk
+          ? resolveBulkRelativePath(libs, metadata)
+          : metadata.relativePath || filename;
         // The creation check reserves nothing: other shares may have been stored since
         await assertWithinLimits(libs, context, size);
 

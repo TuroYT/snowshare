@@ -122,6 +122,26 @@ describe("POST /r/:slug/api", () => {
     expect(store).toHaveBeenCalledWith("s1", [expect.objectContaining({ relativePath: "a.jpg" })]);
   });
 
+  it("re-checks the sender's quota after receiving and rejects what no longer fits", async () => {
+    findUnique.mockResolvedValue(rs);
+    (getUploadLimits as jest.Mock)
+      .mockResolvedValueOnce({
+        maxFileSizeBytes: 100 * 1024 * 1024,
+        remainingQuotaBytes: 100 * 1024 * 1024,
+        ipQuotaMB: 100,
+      })
+      .mockResolvedValueOnce({
+        maxFileSizeBytes: 100 * 1024 * 1024,
+        remainingQuotaBytes: 2, // the file is 3 bytes
+        ipQuotaMB: 100,
+      });
+    const res = await POST(req(), params);
+    expect(res.status).toBe(429);
+    expect(createShare).not.toHaveBeenCalled();
+    expect(store).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledWith("r1");
+  });
+
   it("gives the slot back when storing fails", async () => {
     findUnique.mockResolvedValue(rs);
     store.mockRejectedValue(new Error("disk full"));

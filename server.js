@@ -52,7 +52,8 @@ function loadLibs() {
     import("./src/lib/storage.js"),
     import("./src/lib/settings.js"),
     import("./src/lib/webhooks.js"),
-  ]).then(([prismaLib, uploadShare, quota, files, storage, settings, webhooks]) => ({
+    import("./src/lib/relative-path.js"),
+  ]).then(([prismaLib, uploadShare, quota, files, storage, settings, webhooks, relativePath]) => ({
     prisma: prismaLib.prisma,
     ...uploadShare,
     ...quota,
@@ -60,6 +61,7 @@ function loadLibs() {
     ...storage,
     ...settings,
     ...webhooks,
+    ...relativePath,
   }));
   return libsPromise;
 }

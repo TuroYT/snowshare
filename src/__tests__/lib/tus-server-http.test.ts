@@ -56,6 +56,12 @@ describe("tus protocol with the production hooks", () => {
         storedFiles.set(key, await readFile(tempPath));
         await rm(tempPath);
       }),
+      normalizeRelativePath: jest.fn((p: string) =>
+        p.replaceAll("\\", "/").replace(/^\/+/, "").replaceAll(/\.\.+/g, ".")
+      ),
+      validateFilePath: jest.fn(
+        (p: string) => !!p && !p.includes("..") && !p.includes("\\") && !p.startsWith("/")
+      ),
       deleteFromStorage: jest.fn().mockResolvedValue(undefined),
       emitShareEvent: jest.fn().mockResolvedValue(undefined),
       rollbackShare: jest.fn().mockResolvedValue(undefined),

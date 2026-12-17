@@ -166,6 +166,25 @@ describe("POST /api/v1/upload", () => {
     });
   });
 
+  it("rejects with the quota error and removes the file when the quota was used up meanwhile", async () => {
+    mockLimits
+      .mockResolvedValueOnce({ ...LIMITS })
+      .mockResolvedValueOnce({ ...LIMITS, remainingQuotaBytes: FILE.size - 1 });
+    const res = await POST(makeRequest());
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe(ErrorCode.IP_QUOTA_EXCEEDED);
+    expect(mockCreateFileShare).not.toHaveBeenCalled();
+    expect(mockMove).not.toHaveBeenCalled();
+    expect(removeTempFiles).toHaveBeenCalledWith([FILE]);
+  });
+
+  it("accepts a file that fits the re-checked quota exactly", async () => {
+    mockLimits
+      .mockResolvedValueOnce({ ...LIMITS })
+      .mockResolvedValueOnce({ ...LIMITS, remainingQuotaBytes: FILE.size });
+    expect((await POST(makeRequest())).status).toBe(201);
+  });
+
   it("uploads anonymously with empty optional fields", async () => {
     mockAuth.mockResolvedValue({ user: null });
     mockReceive.mockResolvedValue({ files: [FILE], fields: { slug: "", password: "" } });

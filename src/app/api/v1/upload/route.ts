@@ -27,7 +27,13 @@ import {
   removeTempFiles,
   type ReceivedFile,
 } from "@/lib/multipart-upload";
-import { moveToStorage, rollbackShare, uploadErrorResponse } from "@/lib/upload-share";
+import {
+  moveToStorage,
+  rollbackShare,
+  uploadErrorResponse,
+  UploadError,
+  withIpQuota,
+} from "@/lib/upload-share";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,6 +42,9 @@ type UploadLimits = Awaited<ReturnType<typeof getUploadLimits>>;
 
 /** Keeps this endpoint's documented status codes (default ErrorCode mapping). */
 function multipartErrorResponse(request: NextRequest, error: unknown, limits: UploadLimits) {
+  if (error instanceof UploadError && error.code === ErrorCode.IP_QUOTA_EXCEEDED) {
+    return apiError(request, ErrorCode.IP_QUOTA_EXCEEDED, { quota: limits.ipQuotaMB });
+  }
   if (error instanceof MultipartError && error.kind === "FILE_TOO_LARGE") {
     return apiError(request, ErrorCode.FILE_TOO_LARGE, { maxSizeMB: limits.maxFileSizeMB });
   }
@@ -91,16 +100,19 @@ export async function POST(request: NextRequest) {
 
     // Create share record with the temporary path first
     const tempKey = file.tempPath.slice(uploadsDir.length + 1);
-    const result = await createFileShare({
-      filename: file.filename,
-      filePath: tempKey,
-      size: file.size,
-      context,
-      expiresAt,
-      slug: fields.slug || undefined,
-      password: fields.password || undefined,
-      maxViews,
-    });
+    // Re-check the quota now that the bytes are here: parallel uploads may have used it up
+    const result = await withIpQuota(ip, isAuthenticated, file.size, () =>
+      createFileShare({
+        filename: file.filename,
+        filePath: tempKey,
+        size: file.size,
+        context,
+        expiresAt,
+        slug: fields.slug || undefined,
+        password: fields.password || undefined,
+        maxViews,
+      })
+    );
 
     if (result.errorCode || !result.share) {
       await removeTempFiles(files);

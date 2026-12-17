@@ -16,6 +16,7 @@ import {
   storeBulkFiles,
   uploadErrorResponse,
   UploadError,
+  withIpQuota,
   type UploadContext,
 } from "@/lib/upload-share";
 
@@ -81,16 +82,29 @@ export async function POST(req: NextRequest) {
     });
 
     const options = await resolveUploadOptions(
-      { slug: fields.slug, password: fields.password, expiresAt: fields.expiresAt },
+      {
+        slug: fields.slug,
+        password: fields.password,
+        expiresAt: fields.expiresAt,
+        maxViews: fields.maxViews,
+      },
       context
     );
 
-    const share = await createFileShareRecord(options, context, { isBulk: true });
-
-    await storeBulkFiles(share.id, entries);
-    void emitShareEvent("share.created", share);
-
     const totalSize = files.reduce((sum, file) => sum + file.size, 0);
+
+    // Re-check the quota now that the bytes are here: parallel uploads may have used it up
+    const share = await withIpQuota(
+      context.clientIp,
+      context.isAuthenticated,
+      totalSize,
+      async () => {
+        const created = await createFileShareRecord(options, context, { isBulk: true });
+        await storeBulkFiles(created.id, entries);
+        return created;
+      }
+    );
+    void emitShareEvent("share.created", share);
 
     return NextResponse.json(
       {
