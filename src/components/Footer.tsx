@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@/hooks/useTheme";
 import { useFetch } from "@/hooks/useFetch";
+import { isHttpUrl } from "@/lib/client/url";
 
 interface CustomLink {
   id: string;
@@ -16,7 +17,7 @@ export default function Footer() {
   const { branding } = useTheme();
   const year = new Date().getFullYear();
   const { data, loading } = useFetch<{ links: CustomLink[] }>("/api/custom-links");
-  const customLinks = data?.links ?? [];
+  const customLinks = (data?.links ?? []).filter((l) => isHttpUrl(l.url));
 
   const linkClass =
     "text-sm text-[var(--foreground-muted)] hover:text-[var(--foreground)] transition-colors duration-100";

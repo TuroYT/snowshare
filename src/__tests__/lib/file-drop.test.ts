@@ -29,6 +29,16 @@ function dirEntry(name: string, batches: FileSystemEntry[][]): FileSystemEntry {
   } as unknown as FileSystemEntry;
 }
 
+/** File entry whose file() fails through the error callback. */
+function failingFileEntry(name: string): FileSystemEntry {
+  return {
+    isFile: true,
+    isDirectory: false,
+    name,
+    file: (_ok: (f: File) => void, fail: (e: unknown) => void) => fail(new Error("unreadable")),
+  } as unknown as FileSystemEntry;
+}
+
 const paths = (results: { relativePath: string }[]) => results.map((r) => r.relativePath).sort();
 
 describe("traverseFileTree", () => {
@@ -147,5 +157,49 @@ describe("collectDroppedFiles", () => {
   it("returns an empty list when nothing can be collected", async () => {
     expect(await collectDroppedFiles(asList([]))).toEqual([]);
     expect(await collectDroppedFiles(asList([{ kind: "file" }]))).toEqual([]);
+  });
+});
+
+describe("traverseFileTree error handling", () => {
+  let consoleErrorSpy: jest.SpyInstance;
+  beforeEach(() => {
+    consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => consoleErrorSpy.mockRestore());
+
+  it("rejects instead of hanging when a file cannot be read", async () => {
+    await expect(traverseFileTree(failingFileEntry("a.txt"), "")).rejects.toThrow("unreadable");
+    expect(consoleErrorSpy).toHaveBeenCalled();
+  });
+
+  it("wraps a non-Error failure value into an Error", async () => {
+    const entry = {
+      isFile: true,
+      isDirectory: false,
+      name: "a.txt",
+      file: (_ok: unknown, fail: (e: unknown) => void) => fail("denied"),
+    } as unknown as FileSystemEntry;
+    await expect(traverseFileTree(entry, "")).rejects.toBeInstanceOf(Error);
+  });
+
+  it("rejects when readEntries fails", async () => {
+    const dir = {
+      isFile: false,
+      isDirectory: true,
+      name: "d",
+      createReader: () => ({
+        readEntries: (_ok: unknown, fail: (e: unknown) => void) => fail(new Error("no access")),
+      }),
+    } as unknown as FileSystemEntry;
+    await expect(traverseFileTree(dir, "")).rejects.toThrow("no access");
+  });
+
+  it("rejects when one file nested in a folder cannot be read", async () => {
+    const dir = dirEntry("d", [[fileEntry(makeFile("ok.txt")), failingFileEntry("bad.txt")]]);
+    await expect(traverseFileTree(dir, "")).rejects.toThrow("unreadable");
+  });
+
+  it("still resolves an empty folder", async () => {
+    await expect(traverseFileTree(dirEntry("empty", []), "")).resolves.toEqual([]);
   });
 });

@@ -12,12 +12,18 @@ export async function traverseFileTree(
   entry: FileSystemEntry,
   path: string
 ): Promise<FileWithPath[]> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     if (entry.isFile) {
-      (entry as FileSystemFileEntry).file((file: File) => {
-        const relativePath = path + file.name;
-        resolve([{ file, relativePath }]);
-      });
+      (entry as FileSystemFileEntry).file(
+        (file: File) => {
+          const relativePath = path + file.name;
+          resolve([{ file, relativePath }]);
+        },
+        (error: unknown) => {
+          console.error("file-drop: could not read file entry:", error);
+          reject(error instanceof Error ? error : new Error("Could not read dropped file"));
+        }
+      );
     } else if (entry.isDirectory) {
       const dirReader = (entry as FileSystemDirectoryEntry).createReader();
 
@@ -25,10 +31,14 @@ export async function traverseFileTree(
         const allEntries: FileSystemEntry[] = [];
 
         while (true) {
-          const batch: FileSystemEntry[] = await new Promise((res) => {
-            dirReader.readEntries((entries: FileSystemEntry[]) => {
-              res(entries);
-            });
+          const batch: FileSystemEntry[] = await new Promise((res, rej) => {
+            dirReader.readEntries(
+              (entries: FileSystemEntry[]) => res(entries),
+              (error: unknown) => {
+                console.error("file-drop: could not read directory:", error);
+                rej(error instanceof Error ? error : new Error("Could not read dropped folder"));
+              }
+            );
           });
 
           if (!batch.length) {
@@ -47,7 +57,7 @@ export async function traverseFileTree(
           entries.map((e) => traverseFileTree(e, path + entry.name + "/"))
         );
         resolve(results.flat());
-      })();
+      })().catch(reject);
     } else {
       resolve([]);
     }

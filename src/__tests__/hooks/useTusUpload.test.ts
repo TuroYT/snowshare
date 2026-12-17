@@ -226,15 +226,21 @@ describe("useTusUpload", () => {
       expect(onError).toHaveBeenCalledWith("translated:SLUG_ALREADY_TAKEN");
     });
 
-    it("uses the raw body when it is not JSON", async () => {
+    it("shows the generic message, not the raw body, when the body is not JSON", async () => {
+      const html = "<html><body>502 Bad Gateway</body></html>";
       const onError = await failWith({
-        originalResponse: makeResponse({ getBody: () => "Bad gateway" }),
+        originalResponse: makeResponse({ getBody: () => html }),
       });
 
-      expect(onError).toHaveBeenCalledWith("Bad gateway");
+      expect(onError).toHaveBeenCalledTimes(1);
+      const message = onError.mock.calls[0][0] as string;
+      expect(message).not.toContain("Bad Gateway");
+      expect(message).not.toContain("<html>");
+      // The raw body is still logged for debugging
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        "useTusUpload: error parsing tus error body:",
-        expect.anything()
+        "useTusUpload: non-JSON tus error body:",
+        expect.anything(),
+        html
       );
     });
 

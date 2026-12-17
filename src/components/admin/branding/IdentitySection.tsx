@@ -28,7 +28,7 @@ export default function IdentitySection({
           type="text"
           value={appName}
           onChange={(e) => onChange("appName", e.target.value)}
-          placeholder="SnowShare"
+          placeholder={t("admin.branding.app_name_placeholder", "SnowShare")}
           helperText={t("admin.branding.app_name_hint")}
         />
 
@@ -37,7 +37,10 @@ export default function IdentitySection({
           value={appDescription}
           onChange={(e) => onChange("appDescription", e.target.value)}
           rows={2}
-          placeholder="Share your files, pastes and URLs securely"
+          placeholder={t(
+            "admin.branding.app_description_placeholder",
+            "Share your files, pastes and URLs securely"
+          )}
           helperText={t("admin.branding.app_description_hint")}
         />
       </div>

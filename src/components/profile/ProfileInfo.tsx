@@ -121,7 +121,8 @@ export default function ProfileInfo({ user, onUpdate }: Readonly<ProfileInfoProp
         res.headers.get("Content-Disposition")?.match(/filename="(.+)"/)?.[1] ??
         "snowshare-export.json";
       a.click();
-      URL.revokeObjectURL(url);
+      // Revoking right away can cancel the download in some browsers
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       console.error("Failed to export profile data:", err);
       toast.error(t("profile.export_error"));

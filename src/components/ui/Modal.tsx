@@ -11,6 +11,9 @@ interface ModalProps {
   size?: "sm" | "md" | "lg" | "xl" | "full";
 }
 
+// Number of open modals: body scrolling is restored only when the last one closes.
+let openModalCount = 0;
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), video[controls], [tabindex]:not([tabindex="-1"])';
 
@@ -66,14 +69,13 @@ export default function Modal({
   }, [isOpen]);
 
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "unset";
-    }
+    if (!isOpen) return;
+    openModalCount++;
+    document.body.style.overflow = "hidden";
 
     return () => {
-      document.body.style.overflow = "unset";
+      openModalCount = Math.max(0, openModalCount - 1);
+      if (openModalCount === 0) document.body.style.overflow = "unset";
     };
   }, [isOpen]);
 
