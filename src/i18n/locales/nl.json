@@ -1028,6 +1028,8 @@
     "profile_hidden": "Inhoud verborgen: alleen de volledige link (met sleutel) opent deze share.",
     "file_decrypt_error": "Het bestand kon niet worden ontsleuteld. Het is beschadigd of de sleutel in de link klopt niet.",
     "preview_too_large": "Dit bestand is te groot voor een voorbeeld. Download het.",
-    "meta_too_long": "De notitie of een bestandsnaam is te lang voor een end-to-end versleutelde share. Maak deze korter en probeer het opnieuw."
+    "meta_too_long": "De notitie of een bestandsnaam is te lang voor een end-to-end versleutelde share. Maak deze korter en probeer het opnieuw.",
+    "download_too_large": "Dit bestand is te groot om in deze browser op te slaan zonder de downloadhulp (privévensters blokkeren die vaak). Open de link in een normaal venster van Chrome, Edge of Firefox.",
+    "paste_too_large": "Deze tekst is te lang (maximaal {{max}} MB)."
   }
 }

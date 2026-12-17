@@ -24,7 +24,7 @@ export function isValidPasteLanguage(language: string): language is PasteLanguag
   return VALID_PASTE_LANGUAGES.includes(language as PasteLanguage);
 }
 
-export const MAX_PASTE_SIZE = 10000000; // 10MB in bytes
+export { MAX_PASTE_SIZE } from "@/lib/share-constants";
 export const MAX_URL_LENGTH = 2048;
 export const MAX_EMAIL_LENGTH = 254;
 

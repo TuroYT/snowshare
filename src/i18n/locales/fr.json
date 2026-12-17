@@ -1028,6 +1028,8 @@
     "profile_hidden": "Contenu masqué : seul le lien complet (avec sa clé) ouvre ce partage.",
     "file_decrypt_error": "Le fichier n'a pas pu être déchiffré. Il est peut-être abîmé, ou la clé du lien est fausse.",
     "preview_too_large": "Ce fichier est trop gros pour l'aperçu. Téléchargez-le.",
-    "meta_too_long": "La note ou un nom de fichier est trop long pour un partage chiffré de bout en bout. Raccourcissez-le puis réessayez."
+    "meta_too_long": "La note ou un nom de fichier est trop long pour un partage chiffré de bout en bout. Raccourcissez-le puis réessayez.",
+    "download_too_large": "Ce fichier est trop gros pour être enregistré dans ce navigateur sans son assistant de téléchargement (souvent bloqué en navigation privée). Ouvrez le lien dans une fenêtre normale de Chrome, Edge ou Firefox.",
+    "paste_too_large": "Ce texte est trop long ({{max}} Mo maximum)."
   }
 }

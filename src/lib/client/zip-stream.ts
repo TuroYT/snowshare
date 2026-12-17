@@ -240,7 +240,9 @@ export function createZipStream(
       entry,
       name: encoder.encode(name),
       offset,
-      zip64Size: forceZip64 || entry.size >= MAX_32,
+      // An entry past 4 GiB gets a ZIP64 extra field for its offset. Readers such as Info-ZIP
+      // unzip then expect 8-byte sizes in its data descriptor too, so its sizes go ZIP64 as well.
+      zip64Size: forceZip64 || entry.size >= MAX_32 || offset >= MAX_32,
       zip64Offset: forceZip64 || offset >= MAX_32,
     };
     planned.push(p);
@@ -294,12 +296,14 @@ export function createZipStream(
         reader = null;
         current++;
       } catch (error) {
-        await reader?.cancel().catch(() => undefined);
+        await reader?.cancel().catch((error) => console.error("zip-stream: cancel failed:", error));
         controller.error(error);
       }
     },
     async cancel(reason) {
-      await reader?.cancel(reason).catch(() => undefined);
+      await reader
+        ?.cancel(reason)
+        .catch((error) => console.error("zip-stream: cancel failed:", error));
     },
   });
 

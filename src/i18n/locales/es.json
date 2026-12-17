@@ -1028,6 +1028,8 @@
     "profile_hidden": "Contenido oculto: solo el enlace completo (con su clave) lo abre.",
     "file_decrypt_error": "No se pudo descifrar el archivo. Puede estar dañado o la clave del enlace es incorrecta.",
     "preview_too_large": "Este archivo es demasiado grande para la vista previa. Descárgalo.",
-    "meta_too_long": "La nota o un nombre de archivo es demasiado largo para un enlace cifrado de extremo a extremo. Acórtalo y vuelve a intentarlo."
+    "meta_too_long": "La nota o un nombre de archivo es demasiado largo para un enlace cifrado de extremo a extremo. Acórtalo y vuelve a intentarlo.",
+    "download_too_large": "Este archivo es demasiado grande para guardarlo en este navegador sin su asistente de descarga (las ventanas privadas suelen bloquearlo). Abre el enlace en una ventana normal de Chrome, Edge o Firefox.",
+    "paste_too_large": "Este texto es demasiado largo (máximo {{max}} MB)."
   }
 }

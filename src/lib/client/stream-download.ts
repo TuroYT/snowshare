@@ -14,6 +14,21 @@ const ACTIVATION_TIMEOUT_MS = 10_000;
 /** Time for the browser to start the download (first pull) before falling back */
 const START_TIMEOUT_MS = 10_000;
 const KEEPALIVE_INTERVAL_MS = 10_000;
+/** No message from the worker for this long during a download: it was stopped */
+const WORKER_SILENCE_LIMIT_MS = 45_000;
+/**
+ * Largest download collected in memory when the worker cannot be used. Above it the tab
+ * would likely run out of memory after downloading everything: better to refuse up front.
+ */
+export const MEMORY_DOWNLOAD_MAX_BYTES = 1024 * 1024 * 1024;
+
+/** The file is too large to be saved without the relay worker in this browser. */
+export class DownloadTooLargeError extends Error {
+  constructor() {
+    super("Too large to save without the download relay");
+    this.name = "DownloadTooLargeError";
+  }
+}
 
 export interface StreamDownload {
   filename: string;
@@ -85,7 +100,15 @@ export function saveBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-async function saveInMemory({ filename, stream }: StreamDownload): Promise<void> {
+async function saveInMemory({ filename, size, stream }: StreamDownload): Promise<void> {
+  if ((size ?? 0) > MEMORY_DOWNLOAD_MAX_BYTES) {
+    await stream
+      .cancel()
+      .catch((error) =>
+        console.error("stream-download: cancel of a too large download failed:", error)
+      );
+    throw new DownloadTooLargeError();
+  }
   const blob = await new Response(stream).blob();
   saveBlob(blob, filename);
 }
@@ -105,17 +128,29 @@ function relay(worker: ServiceWorker, download: StreamDownload): Promise<RelayOu
     let started = false;
     let settled = false;
     let iframe: HTMLIFrameElement | null = null;
+    // Workers from version 2 answer pings on the port: lets us notice one stopped mid-download
+    let answersPings = false;
+    let lastHeard = Date.now();
 
-    const keepAlive = setInterval(
-      () => worker.postMessage({ type: "ping" }),
-      KEEPALIVE_INTERVAL_MS
-    );
+    const keepAlive = setInterval(() => {
+      worker.postMessage({ type: "ping" });
+      if (!started || !answersPings) return;
+      if (Date.now() - lastHeard > WORKER_SILENCE_LIMIT_MS) {
+        void reader
+          .cancel()
+          .catch((error) => console.error("stream-download: cancel after silence failed:", error));
+        finish(new Error("The download relay stopped responding"));
+        return;
+      }
+      port.postMessage({ type: "ping" });
+    }, KEEPALIVE_INTERVAL_MS);
 
     const cleanup = () => {
       clearInterval(keepAlive);
       clearTimeout(startTimer);
       port.onmessage = null;
-      port.close();
+      // Let messages already posted (an "error" for the worker) go out before closing
+      setTimeout(() => port.close(), 5_000);
       // Removing the frame right away can abort the download in some browsers
       const frame = iframe;
       setTimeout(() => frame?.remove(), 60_000);
@@ -133,6 +168,10 @@ function relay(worker: ServiceWorker, download: StreamDownload): Promise<RelayOu
       if (!started) {
         iframe?.remove();
         iframe = null;
+        // If the worker picks the request up late after all, make it fail instead of hanging
+        // at 0 bytes next to the in-memory copy, and drop it if it is still pending
+        port.postMessage({ type: "error", message: "Download started another way" });
+        worker.postMessage({ type: "forget", id });
         // Nothing was read: hand the stream back for the in-memory fallback
         reader.releaseLock();
         finish("not-started");
@@ -141,7 +180,10 @@ function relay(worker: ServiceWorker, download: StreamDownload): Promise<RelayOu
 
     port.onmessage = async (event) => {
       const type = event.data?.type;
+      lastHeard = Date.now();
+      if (type === "pong") return;
       if (type === "registered") {
+        answersPings = typeof event.data?.version === "number" && event.data.version >= 2;
         iframe = document.createElement("iframe");
         iframe.hidden = true;
         // No file name in the URL: if the worker ever missed it, the request would reach the
@@ -151,7 +193,9 @@ function relay(worker: ServiceWorker, download: StreamDownload): Promise<RelayOu
         return;
       }
       if (type === "cancel") {
-        await reader.cancel().catch(() => undefined);
+        await reader
+          .cancel()
+          .catch((error) => console.error("stream-download: cancel failed:", error));
         finish(new DownloadCancelledError());
         return;
       }
@@ -192,6 +236,15 @@ function relay(worker: ServiceWorker, download: StreamDownload): Promise<RelayOu
  * Saves the stream as a file. Rejects with the stream's error (for instance a failed
  * decryption) if it fails while being read.
  */
+/**
+ * Whether a download of this size can be saved here: always with the relay worker, up to
+ * MEMORY_DOWNLOAD_MAX_BYTES without it. Lets the page refuse before downloading anything.
+ */
+export async function canSaveDownload(size: number): Promise<boolean> {
+  if (size <= MEMORY_DOWNLOAD_MAX_BYTES) return true;
+  return (await getRelayWorker()) !== null;
+}
+
 export async function saveStream(download: StreamDownload): Promise<void> {
   const worker = await getRelayWorker();
   if (worker) {

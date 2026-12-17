@@ -1028,6 +1028,8 @@
     "profile_hidden": "Inhalt verborgen: Nur der vollständige Link (mit Schlüssel) öffnet diese Freigabe.",
     "file_decrypt_error": "Die Datei konnte nicht entschlüsselt werden. Sie ist beschädigt oder der Schlüssel im Link ist falsch.",
     "preview_too_large": "Diese Datei ist für die Vorschau zu groß. Lade sie herunter.",
-    "meta_too_long": "Die Notiz oder ein Dateiname ist für eine Ende-zu-Ende-verschlüsselte Freigabe zu lang. Kürze sie und versuche es erneut."
+    "meta_too_long": "Die Notiz oder ein Dateiname ist für eine Ende-zu-Ende-verschlüsselte Freigabe zu lang. Kürze sie und versuche es erneut.",
+    "download_too_large": "Diese Datei ist zu groß, um sie in diesem Browser ohne den Download-Helfer zu speichern (private Fenster blockieren ihn oft). Öffne den Link in einem normalen Chrome-, Edge- oder Firefox-Fenster.",
+    "paste_too_large": "Dieser Text ist zu lang (maximal {{max}} MB)."
   }
 }

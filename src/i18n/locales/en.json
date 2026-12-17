@@ -1028,6 +1028,8 @@
     "profile_hidden": "Content hidden: only the full link (with its key) opens this share.",
     "file_decrypt_error": "The file could not be decrypted. It may be damaged, or the key in the link is wrong.",
     "preview_too_large": "This file is too large to preview. Download it instead.",
-    "meta_too_long": "The note or a file name is too long for an end-to-end encrypted share. Shorten it and try again."
+    "meta_too_long": "The note or a file name is too long for an end-to-end encrypted share. Shorten it and try again.",
+    "download_too_large": "This file is too large to save in this browser without its download helper (private windows often block it). Open the link in a normal Chrome, Edge or Firefox window.",
+    "paste_too_large": "This text is too long (max {{max}} MB)."
   }
 }

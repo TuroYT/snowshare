@@ -18,3 +18,6 @@ export const DOWNLOAD_TOKEN_TTL_SECONDS = 15 * 60;
 
 /** Maximum expiration, in days, offered in the share forms to signed-in users */
 export const MAX_AUTH_EXPIRY_DAYS = 365;
+
+/** Maximum paste size, in characters (10 MB) */
+export const MAX_PASTE_SIZE = 10000000;

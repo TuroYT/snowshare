@@ -9,7 +9,10 @@ import {
   consumeView,
   createDownloadToken,
   DOWNLOAD_TOKEN_TTL_SECONDS,
+  isShareExpired,
+  verifyDownloadToken,
 } from "@/lib/share-access";
+import { prisma } from "@/lib/prisma";
 import { streamStoredFile } from "@/lib/file-response";
 import { getClientIp } from "@/lib/getClientIp";
 
@@ -127,6 +130,36 @@ async function handleDownload(request: NextRequest, slug: string, password: stri
   });
 }
 
+/**
+ * Response for the "refresh" action: swaps a still valid download token of an end-to-end
+ * encrypted share for a new one, without counting another view. The browser builds the ZIP
+ * of such a share itself and opens each file in turn, which can take longer than a token
+ * lives; plain shares are zipped by the server in one request and never need this.
+ */
+async function handleRefresh(request: NextRequest, slug: string, token: unknown) {
+  if (typeof token !== "string" || !token) {
+    return apiError(request, ErrorCode.INVALID_REQUEST);
+  }
+  const share = await prisma.share.findUnique({
+    where: { slug },
+    select: { id: true, type: true, e2e: true, expiresAt: true },
+  });
+  if (!share || share.type !== "FILE") {
+    return apiError(request, ErrorCode.FILE_NOT_FOUND);
+  }
+  const clientIp = getClientIp(request);
+  if (!share.e2e || verifyDownloadToken(token, share.id, clientIp) !== "download") {
+    return apiError(request, ErrorCode.TOKEN_INVALID_OR_EXPIRED);
+  }
+  if (isShareExpired(share)) {
+    return apiError(request, ErrorCode.SHARE_EXPIRED);
+  }
+  return NextResponse.json({
+    token: createDownloadToken(share.id, "download", clientIp),
+    tokenExpiresIn: DOWNLOAD_TOKEN_TTL_SECONDS,
+  });
+}
+
 // Handle POST requests for file info and download actions
 export async function POST(
   request: NextRequest,
@@ -149,7 +182,11 @@ export async function POST(
     return apiError(request, ErrorCode.INVALID_REQUEST);
   }
 
-  const { action, password } = body as { action?: unknown; password?: unknown };
+  const { action, password, token } = body as {
+    action?: unknown;
+    password?: unknown;
+    token?: unknown;
+  };
 
   if (!action || typeof action !== "string") {
     return apiError(request, ErrorCode.INVALID_REQUEST);
@@ -165,6 +202,10 @@ export async function POST(
 
     if (action === "download") {
       return await handleDownload(request, slug, password ?? undefined);
+    }
+
+    if (action === "refresh") {
+      return await handleRefresh(request, slug, token);
     }
 
     return apiError(request, ErrorCode.INVALID_REQUEST);

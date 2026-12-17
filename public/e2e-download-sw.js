@@ -3,11 +3,13 @@
  *
  * End-to-end encrypted files are decrypted by the share page, in the browser. To save a large
  * file without holding it in memory, the page streams the decrypted bytes to this worker over a
- * MessageChannel, and the worker answers a navigation to /__e2e-download/<id>/<name> with them,
+ * MessageChannel, and the worker answers a navigation to /__e2e-download/<id> with them,
  * so the browser writes the file to disk as it arrives. Nothing here talks to the server, and the
  * key never reaches this worker: it only sees plaintext chunks the page chose to send.
  */
 const PREFIX = "/__e2e-download/";
+// Sent to the page: from version 2 the worker answers "ping" on the download port
+const RELAY_VERSION = 2;
 const PENDING_TTL_MS = 60 * 1000;
 const pending = new Map();
 
@@ -41,7 +43,10 @@ self.addEventListener("message", (event) => {
       size: Number.isSafeInteger(data.size) ? data.size : null,
       createdAt: Date.now(),
     });
-    port.postMessage({ type: "registered" });
+    port.postMessage({ type: "registered", version: RELAY_VERSION });
+  } else if (data.type === "forget" && typeof data.id === "string") {
+    // The page gave up on this download before the browser requested it
+    pending.delete(data.id);
   }
   // "ping" messages only keep the worker alive during long downloads
 });
@@ -58,6 +63,11 @@ function relayStream(port) {
     start(controller) {
       port.onmessage = (event) => {
         const data = event.data || {};
+        if (data.type === "ping") {
+          // Lets the page notice when this worker was stopped mid-download
+          port.postMessage({ type: "pong" });
+          return;
+        }
         const resolve = waiting;
         waiting = null;
         if (data.type === "chunk") {

@@ -1028,6 +1028,8 @@
     "profile_hidden": "Contenuto nascosto: solo il link completo (con la chiave) apre questa condivisione.",
     "file_decrypt_error": "Impossibile decifrare il file. Potrebbe essere danneggiato o la chiave nel link è sbagliata.",
     "preview_too_large": "Questo file è troppo grande per l'anteprima. Scaricalo.",
-    "meta_too_long": "La nota o il nome di un file è troppo lungo per una condivisione crittografata end-to-end. Accorcialo e riprova."
+    "meta_too_long": "La nota o il nome di un file è troppo lungo per una condivisione crittografata end-to-end. Accorcialo e riprova.",
+    "download_too_large": "Questo file è troppo grande per essere salvato in questo browser senza il suo assistente di download (spesso bloccato nelle finestre private). Apri il link in una finestra normale di Chrome, Edge o Firefox.",
+    "paste_too_large": "Questo testo è troppo lungo (massimo {{max}} MB)."
   }
 }

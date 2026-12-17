@@ -50,12 +50,14 @@ export function isE2eText(value: unknown, maxLength: number): value is string {
 }
 
 /**
- * Longest encrypted paste accepted: the plaintext limit counts UTF-16 code units, and once in
- * the JSON payload a code unit takes at most 6 bytes (control characters and lone surrogates
- * are written as \uXXXX), base64 adds a third, plus the JSON wrapper, IV and tag.
+ * Longest encrypted paste accepted. The server cannot see the plaintext, so it bounds the
+ * ciphertext: the plaintext limit counts UTF-16 code units, a code unit takes at most 3 bytes
+ * in UTF-8, base64 adds a third, plus the JSON wrapper, IV and tag. The browser checks the
+ * plaintext limit itself, and refuses the rare texts whose JSON escaping (control characters,
+ * up to 6 bytes each) would go past this bound.
  */
 export function maxE2ePasteLength(maxPasteSize: number): number {
-  return Math.ceil(((maxPasteSize * 6 + 1024) * 4) / 3) + 64;
+  return Math.ceil(((maxPasteSize * 3 + 1024) * 4) / 3) + 64;
 }
 
 /** Truthy flag as sent in tus metadata or JSON bodies ("1", "true" or true). */

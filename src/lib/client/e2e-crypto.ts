@@ -393,7 +393,9 @@ export function decryptStream(
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       if (plainSize === null) {
-        await reader.cancel().catch(() => undefined);
+        await reader
+          .cancel()
+          .catch((error) => console.error("decryptStream: cancel failed:", error));
         controller.error(new E2eDecryptError("Invalid encrypted size"));
         return;
       }
@@ -430,13 +432,17 @@ export function decryptStream(
           append(value);
         }
       } catch (error) {
-        await reader.cancel().catch(() => undefined);
+        await reader
+          .cancel()
+          .catch((error) => console.error("decryptStream: cancel failed:", error));
         // A network failure is not tampering: keep it so the page can say what happened
         controller.error(error);
       }
     },
     async cancel(reason) {
-      await reader.cancel(reason).catch(() => undefined);
+      await reader
+        .cancel(reason)
+        .catch((error) => console.error("decryptStream: cancel failed:", error));
     },
   });
 }

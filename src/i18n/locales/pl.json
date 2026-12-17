@@ -1028,6 +1028,8 @@
     "profile_hidden": "Treść ukryta: udział otwiera tylko pełny link (z kluczem).",
     "file_decrypt_error": "Nie udało się odszyfrować pliku. Może być uszkodzony albo klucz w linku jest błędny.",
     "preview_too_large": "Ten plik jest za duży na podgląd. Pobierz go.",
-    "meta_too_long": "Notatka lub nazwa pliku jest za długa dla udostępnienia szyfrowanego end-to-end. Skróć ją i spróbuj ponownie."
+    "meta_too_long": "Notatka lub nazwa pliku jest za długa dla udostępnienia szyfrowanego end-to-end. Skróć ją i spróbuj ponownie.",
+    "download_too_large": "Ten plik jest za duży, aby zapisać go w tej przeglądarce bez pomocnika pobierania (okna prywatne często go blokują). Otwórz link w zwykłym oknie Chrome, Edge lub Firefox.",
+    "paste_too_large": "Ten tekst jest za długi (maksymalnie {{max}} MB)."
   }
 }

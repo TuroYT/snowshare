@@ -18,7 +18,12 @@ import {
   readKeyFromLocation,
 } from "@/lib/client/e2e-crypto";
 import type { E2eFileMeta, E2eShareMeta } from "@/lib/client/e2e-share";
-import { DownloadCancelledError, saveStream } from "@/lib/client/stream-download";
+import {
+  canSaveDownload,
+  DownloadCancelledError,
+  DownloadTooLargeError,
+  saveStream,
+} from "@/lib/client/stream-download";
 import { createZipStream } from "@/lib/client/zip-stream";
 
 interface FileListItem {
@@ -225,6 +230,8 @@ interface DownloadGrant {
 
 // Renew the grant slightly before the server-side token expires
 const GRANT_EXPIRY_MARGIN_MS = 60 * 1000;
+/** Download tokens live 15 minutes: renew them well before during a long E2E ZIP */
+const GRANT_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 
 export default function FileSharePage() {
   const { t } = useTranslation();
@@ -399,6 +406,34 @@ export default function FileSharePage() {
     return grant;
   };
 
+  /** E2E: renews the current download token without counting another view. */
+  const refreshGrant = async () => {
+    const grant = downloadGrantRef.current;
+    if (!grant?.token) return;
+    try {
+      const response = await fetch(`/f/${slug}/api`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "refresh", token: grant.token }),
+      });
+      const data = await response.json();
+      if (!response.ok || typeof data.token !== "string") {
+        console.error("Download token refresh refused:", data.error ?? response.status);
+        return;
+      }
+      const url = new URL(grant.downloadUrl, window.location.origin);
+      url.searchParams.set("token", data.token);
+      downloadGrantRef.current = {
+        ...grant,
+        downloadUrl: `${url.pathname}${url.search}`,
+        token: data.token,
+        expiresAt: Date.now() + (data.tokenExpiresIn ?? 0) * 1000,
+      };
+    } catch (error) {
+      console.error("Download token refresh failed:", error);
+    }
+  };
+
   const triggerBrowserDownload = (url: string, filename: string) => {
     // Let the browser stream the file to disk (no in-memory buffering, native progress)
     const link = document.createElement("a");
@@ -437,6 +472,7 @@ export default function FileSharePage() {
   /** Message for a failed encrypted download or preview ("" when the user cancelled it). */
   const e2eErrorMessage = (err: unknown) => {
     if (err instanceof DownloadCancelledError) return "";
+    if (err instanceof DownloadTooLargeError) return t("e2e.download_too_large");
     if (err instanceof E2eDecryptError) return t("e2e.file_decrypt_error");
     if (err instanceof ShownError) return err.message;
     return t("file_download.download_error");
@@ -450,14 +486,27 @@ export default function FileSharePage() {
       return;
     }
     const files = info.files ?? [];
-    const zip = createZipStream(
-      files.map((file) => ({
-        name: file.path,
-        size: file.size,
-        open: () => openDecrypted(filePreviewUrl(file, grant.token, true), file),
-      }))
-    );
-    await saveStream({ filename: `${slug}_files.zip`, size: zip.length, stream: zip.stream });
+    // Each file is requested only when the ZIP reaches it, which can be long after the token
+    // was issued: keep the token alive for the whole download
+    const refreshTimer = setInterval(() => {
+      void refreshGrant();
+    }, GRANT_REFRESH_INTERVAL_MS);
+    try {
+      const zip = createZipStream(
+        files.map((file) => ({
+          name: file.path,
+          size: file.size,
+          open: () =>
+            openDecrypted(
+              filePreviewUrl(file, downloadGrantRef.current?.token ?? grant.token, true),
+              file
+            ),
+        }))
+      );
+      await saveStream({ filename: `${slug}_files.zip`, size: zip.length, stream: zip.stream });
+    } finally {
+      clearInterval(refreshTimer);
+    }
   };
 
   /** Decrypts a file into memory and opens it in the preview modal. */
@@ -471,10 +520,6 @@ export default function FileSharePage() {
       header?: string;
     }
   ) => {
-    if ((file.size ?? 0) > E2E_PREVIEW_MAX_BYTES) {
-      setError(t("e2e.preview_too_large"));
-      return;
-    }
     const stream = await openDecrypted(url, file);
     const blob = await new Response(stream).blob();
     const typed = new Blob([blob], { type: file.mimeType || "application/octet-stream" });
@@ -493,6 +538,10 @@ export default function FileSharePage() {
     setError("");
 
     try {
+      if (fileInfo?.e2e && !(await canSaveDownload(fileInfo.fileSize ?? 0))) {
+        setError(t("e2e.download_too_large"));
+        return;
+      }
       const grant = await getDownloadGrant();
       if (grant && fileInfo?.e2e) {
         await downloadE2e(grant, fileInfo);
@@ -516,18 +565,26 @@ export default function FileSharePage() {
   };
 
   /**
-   * E2E: the modal only says "unsupported" for these files, so it opens without downloading
-   * and decrypting them (nor asking for a download, which can count a view).
+   * E2E previews that end before any download: unsupported types (the modal only says so)
+   * and files too large to decrypt in memory. Handled before asking for a download, which
+   * can count a view. Returns true when handled.
    */
-  const openUnsupportedE2ePreview = (name: string) => {
-    if (!fileInfo?.e2e || isPreviewable(name)) return false;
-    setPreviewFile({ url: "", name });
-    return true;
+  const handlePreviewWithoutDownload = (name: string, size?: number) => {
+    if (!fileInfo?.e2e) return false;
+    if (!isPreviewable(name)) {
+      setPreviewFile({ url: "", name });
+      return true;
+    }
+    if ((size ?? 0) > E2E_PREVIEW_MAX_BYTES) {
+      setError(t("e2e.preview_too_large"));
+      return true;
+    }
+    return false;
   };
 
   const handleFileClick = async (file: FileListItem) => {
     setError("");
-    if (openUnsupportedE2ePreview(file.name)) return;
+    if (handlePreviewWithoutDownload(file.name, file.size)) return;
     try {
       const grant = await getDownloadGrant();
       if (!grant) return;
@@ -546,6 +603,10 @@ export default function FileSharePage() {
   const handleFileDownload = async (file: FileListItem) => {
     setError("");
     try {
+      if (fileInfo?.e2e && !(await canSaveDownload(file.size))) {
+        setError(t("e2e.download_too_large"));
+        return;
+      }
       const grant = await getDownloadGrant();
       if (!grant) return;
       if (fileInfo?.e2e) {
@@ -562,7 +623,7 @@ export default function FileSharePage() {
 
   const handleSingleFilePreview = async () => {
     setError("");
-    if (openUnsupportedE2ePreview(fileInfo?.filename || "file")) return;
+    if (handlePreviewWithoutDownload(fileInfo?.filename || "file", fileInfo?.fileSize)) return;
     try {
       const grant = await getDownloadGrant();
       if (!grant) return;

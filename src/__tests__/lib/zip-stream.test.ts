@@ -140,6 +140,23 @@ describe("createZipStream", () => {
     expect(inspectWithPython(bytes)).toEqual([]);
   });
 
+  it("gives an entry starting past 4 GiB ZIP64 sizes as well as a ZIP64 offset", () => {
+    // Info-ZIP unzip reads an 8-byte data descriptor for any entry with a ZIP64 extra field,
+    // so a small file after a 4 GiB one needs ZIP64 sizes too (found with a real 4.6 GB share).
+    const unopened = (name: string, size: number): ZipEntry => ({
+      name,
+      size,
+      open: () => Promise.reject(new Error("not read in this test")),
+    });
+    const big = 2 ** 32; // 4 GiB: needs ZIP64 sizes
+    const small = 1000;
+    const { length } = createZipStream([unopened("big.bin", big), unopened("small.bin", small)]);
+    const bigLocal = 30 + 7 + 20 + big + 24; // header + name + ZIP64 extra + data + ZIP64 descriptor
+    const smallLocal = 30 + 9 + 20 + small + 24; // same layout: its offset is past 4 GiB
+    const central = 46 + 7 + (4 + 16) + (46 + 9 + (4 + 16 + 8)); // sizes, then sizes + offset
+    expect(length).toBe(bigLocal + smallLocal + central + 76 + 22);
+  });
+
   it("renames duplicate paths instead of letting one hide the other", async () => {
     const { bytes } = await build([
       entry("a/report.pdf", bytesOf(3, 1)),

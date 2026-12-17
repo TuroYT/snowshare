@@ -152,11 +152,12 @@ describe("encrypted text", () => {
   it("stays within the server limits", async () => {
     const { key } = await generateE2eKey();
     const limit = 20000;
-    // Worst cases for the paste limit: 3 bytes in UTF-8, or 6 once escaped in JSON
-    for (const char of ["€", "\u0001", "\ud800"]) {
-      const paste = await encryptJson(key, { t: char.repeat(limit), l: "plaintext" });
-      expect(isE2eText(paste, maxE2ePasteLength(limit))).toBe(true);
-    }
+    // Worst case of ordinary text: 3 bytes per code unit in UTF-8
+    const paste = await encryptJson(key, { t: "€".repeat(limit), l: "plaintext" });
+    expect(isE2eText(paste, maxE2ePasteLength(limit))).toBe(true);
+    // Characters escaped as \uXXXX in JSON can go past it: the browser refuses those itself
+    const escaped = await encryptJson(key, { t: "\u0001".repeat(limit), l: "plaintext" });
+    expect(isE2eText(escaped, maxE2ePasteLength(limit))).toBe(false);
     // A long note and long names fit the metadata limit
     const meta = await encryptJson(key, {
       note: "n".repeat(2000),

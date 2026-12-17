@@ -164,8 +164,10 @@ const FileShare: React.FC<FileShareProps> = ({ initialFiles, onInitialFilesConsu
     return formatBytes(bytes, useGiB);
   };
 
-  // Encryption adds a few bytes per MiB: limits apply to what is actually stored
-  const storedSize = (size: number) => (e2e ? encryptedSize(size) : size);
+  // Encryption adds a few bytes per MiB: limits apply to what is actually stored. A retry
+  // joins the existing bulk share and keeps its mode, whatever the switch says now.
+  const encrypting = () => (bulkShareRef.current ? !!bulkShareRef.current.e2eKey : e2e);
+  const storedSize = (size: number) => (encrypting() ? encryptedSize(size) : size);
 
   const validateFile = (file: File): string | null => {
     if (storedSize(file.size) > maxFileSize) {

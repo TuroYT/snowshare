@@ -11,7 +11,7 @@ jest.mock("@/lib/storage", () => ({
 }));
 
 jest.mock("@/lib/prisma", () => ({
-  prisma: { share: { updateMany: jest.fn() } },
+  prisma: { share: { updateMany: jest.fn(), findUnique: jest.fn() } },
 }));
 
 jest.mock("@/lib/access-log", () => ({
@@ -36,7 +36,9 @@ import { NextRequest } from "next/server";
 import { GET, POST } from "@/app/(shares)/f/[slug]/api/route";
 import { getFileShare } from "@/app/api/shares/(fileShare)/fileshare";
 import { getStorageFileSize } from "@/lib/storage";
-import { consumeView } from "@/lib/share-access";
+import { consumeView, createDownloadToken } from "@/lib/share-access";
+import { prisma } from "@/lib/prisma";
+import { getClientIp } from "@/lib/getClientIp";
 import { streamStoredFile } from "@/lib/file-response";
 import { logShareAccess } from "@/lib/access-log";
 import { ErrorCode } from "@/lib/api-errors";
@@ -61,6 +63,8 @@ function get(query = "") {
   return new NextRequest(`http://localhost/f/my-slug/api${query}`);
 }
 
+const mockFindShare = prisma.share.findUnique as jest.Mock;
+
 describe("file share API route", () => {
   beforeAll(() => {
     process.env.NEXTAUTH_SECRET = "test-secret-for-file-share-route";
@@ -74,6 +78,65 @@ describe("file share API route", () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  describe("refresh action (E2E ZIP built in the browser)", () => {
+    const e2eShare = { id: "share-1", type: "FILE", e2e: true, expiresAt: null };
+    const tokenFor = (purpose: "download" | "access", shareId = "share-1", ttl?: number) =>
+      createDownloadToken(shareId, purpose, getClientIp(post({})), ttl);
+
+    it("swaps a valid download token for a new one without counting a view", async () => {
+      mockFindShare.mockResolvedValue(e2eShare);
+      const res = await POST(post({ action: "refresh", token: tokenFor("download") }), params());
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(typeof body.token).toBe("string");
+      expect(body.tokenExpiresIn).toBeGreaterThan(0);
+      expect(mockConsumeView).not.toHaveBeenCalled();
+      expect(mockGetFileShare).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["no token", undefined, 400],
+      ["a non-string token", 42, 400],
+    ])("refuses %s", async (_label, token, status) => {
+      mockFindShare.mockResolvedValue(e2eShare);
+      const res = await POST(post({ action: "refresh", token }), params());
+      expect(res.status).toBe(status);
+    });
+
+    it("refuses an expired, foreign or access token", async () => {
+      mockFindShare.mockResolvedValue(e2eShare);
+      for (const token of [
+        tokenFor("download", "share-1", -10),
+        tokenFor("download", "other-share"),
+        tokenFor("access"),
+        "garbage",
+      ]) {
+        const res = await POST(post({ action: "refresh", token }), params());
+        expect((await res.json()).code).toBe(ErrorCode.TOKEN_INVALID_OR_EXPIRED);
+      }
+    });
+
+    it("only serves end-to-end encrypted file shares", async () => {
+      mockFindShare.mockResolvedValue({ ...e2eShare, e2e: false });
+      let res = await POST(post({ action: "refresh", token: tokenFor("download") }), params());
+      expect((await res.json()).code).toBe(ErrorCode.TOKEN_INVALID_OR_EXPIRED);
+
+      mockFindShare.mockResolvedValue({ ...e2eShare, type: "PASTE" });
+      res = await POST(post({ action: "refresh", token: tokenFor("download") }), params());
+      expect((await res.json()).code).toBe(ErrorCode.FILE_NOT_FOUND);
+
+      mockFindShare.mockResolvedValue(null);
+      res = await POST(post({ action: "refresh", token: tokenFor("download") }), params());
+      expect((await res.json()).code).toBe(ErrorCode.FILE_NOT_FOUND);
+    });
+
+    it("stops renewing once the share has expired", async () => {
+      mockFindShare.mockResolvedValue({ ...e2eShare, expiresAt: new Date(Date.now() - 1000) });
+      const res = await POST(post({ action: "refresh", token: tokenFor("download") }), params());
+      expect((await res.json()).code).toBe(ErrorCode.SHARE_EXPIRED);
+    });
   });
 
   describe("POST body shape", () => {

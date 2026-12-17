@@ -16,6 +16,8 @@ import ShareError from "@/components/shareComponents/ShareError";
 import SubmitButton from "@/components/shareComponents/SubmitButton";
 import E2eToggle from "@/components/shareComponents/E2eToggle";
 import { encryptJson, generateE2eKey, withKeyFragment } from "@/lib/client/e2e-crypto";
+import { maxE2ePasteLength } from "@/lib/e2e-format";
+import { MAX_PASTE_SIZE } from "@/lib/share-constants";
 
 /** Content of an end-to-end encrypted paste, encrypted as one JSON value. */
 export interface E2ePastePayload {
@@ -109,6 +111,14 @@ const ManageCodeBlock: React.FC<{
       let content: { paste: string; pastelanguage: string; e2e?: true };
       let keyFragment: string | null = null;
       if (e2e) {
+        // The server only sees ciphertext and cannot apply the plaintext limit: check it here
+        const tooLarge = t("e2e.paste_too_large", "This text is too long (max {{max}} MB).", {
+          max: MAX_PASTE_SIZE / 1_000_000,
+        });
+        if (code.length > MAX_PASTE_SIZE) {
+          setError(tooLarge);
+          return;
+        }
         try {
           const key = await generateE2eKey();
           const payload: E2ePastePayload = { t: code, l: language };
@@ -118,6 +128,11 @@ const ManageCodeBlock: React.FC<{
             e2e: true,
           };
           keyFragment = key.encoded;
+          // Rare characters (control characters) grow when escaped: past the server bound
+          if (content.paste.length > maxE2ePasteLength(MAX_PASTE_SIZE)) {
+            setError(tooLarge);
+            return;
+          }
         } catch (encryptError) {
           console.error("ManageCodeBlock: encryption failed:", encryptError);
           setError(t("e2e.encrypt_error", "Encryption failed in this browser."));
