@@ -85,6 +85,12 @@ export async function POST(request: NextRequest) {
     releaseHits();
     return apiError(request, ErrorCode.SHARE_NOT_FOUND);
   }
+  // The key of an end-to-end encrypted share is only in the link the owner holds: a link sent
+  // from here would not open the share, and adding the key would hand it to the server
+  if (share.e2e) {
+    releaseHits();
+    return apiError(request, ErrorCode.E2E_EMAIL_UNAVAILABLE);
+  }
 
   const baseUrl =
     process.env.NEXTAUTH_URL?.replace(/\/$/, "") ||

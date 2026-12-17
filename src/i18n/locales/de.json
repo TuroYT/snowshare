@@ -863,7 +863,11 @@
       "paste_content_required_for_password_change": "Gib den Inhalt erneut ein, um das Passwort eines geschützten Pastes zu ändern oder zu entfernen.",
       "paste_password_required_for_content_change": "Gib ein Passwort (aktuell oder neu) ein, um den Inhalt eines geschützten Pastes zu ändern.",
       "password_unchanged": "Das neue Passwort muss sich vom aktuellen unterscheiden",
-      "concurrent_update": "Dein Konto hat sich während des Speicherns geändert. Lade die Seite neu und versuche es erneut."
+      "concurrent_update": "Dein Konto hat sich während des Speicherns geändert. Lade die Seite neu und versuche es erneut.",
+      "e2e_invalid_payload": "Der verschlüsselte Inhalt ist ungültig. Lade die Seite neu und versuche es erneut.",
+      "e2e_content_locked": "Diese Freigabe ist Ende-zu-Ende-verschlüsselt: Ihr Inhalt kann nicht geändert werden.",
+      "e2e_key_required": "Diese Freigabe ist Ende-zu-Ende-verschlüsselt und der Link enthält keinen Schlüssel. Öffne den vollständigen Link mit dem Teil nach #.",
+      "e2e_email_unavailable": "Ende-zu-Ende-verschlüsselte Freigaben können nicht von hier per E-Mail verschickt werden. Sende den vollständigen Link selbst."
     },
     "file_protected": "Geschützte Datei",
     "file_count": "{{count}} Dateien",
@@ -946,7 +950,9 @@
     "protected_file": "Passwortgeschützte Datei",
     "protected_paste": "Passwortgeschützter Paste",
     "unavailable": "Diese Freigabe ist nicht mehr verfügbar",
-    "shared_via": "Geteilt über {{appName}}"
+    "shared_via": "Geteilt über {{appName}}",
+    "e2e_file": "Verschlüsselte Datei",
+    "e2e_paste": "Verschlüsselter Paste"
   },
   "reverse_shares": {
     "title": "Upload-Anfragen",
@@ -1007,5 +1013,23 @@
   },
   "api_docs": {
     "title": "API-Referenz"
+  },
+  "e2e": {
+    "toggle_label": "Ende-zu-Ende-Verschlüsselung",
+    "toggle_desc_paste": "Der Text wird in deinem Browser verschlüsselt. Der Server kann ihn nicht lesen.",
+    "toggle_desc_file": "Dateien, Namen und Notiz werden in deinem Browser verschlüsselt. Der Server kann sie nicht lesen.",
+    "toggle_warning": "Der Schlüssel steht nur im Link. Bewahre den vollständigen Link auf: Ohne ihn kann niemand die Freigabe öffnen, auch du nicht.",
+    "success_notice": "Ende-zu-Ende-verschlüsselt. Der Schlüssel ist der Teil nach # in diesem Link und wird nirgends sonst gespeichert. Kopiere jetzt den vollständigen Link: Geht er verloren, lässt sich die Freigabe nicht mehr öffnen.",
+    "encrypt_error": "Die Verschlüsselung ist in diesem Browser fehlgeschlagen.",
+    "key_missing": "Diese Freigabe ist Ende-zu-Ende-verschlüsselt, aber der Link enthält keinen Schlüssel. Öffne den vollständigen Link mit dem Teil nach #.",
+    "key_invalid": "Der Schlüssel im Link öffnet diese Freigabe nicht. Prüfe, ob der Link vollständig kopiert wurde.",
+    "badge": "Ende-zu-Ende-verschlüsselt",
+    "profile_locked": "Ende-zu-Ende-verschlüsselt: Der Inhalt kann hier nicht geändert werden. Passwort und Ablaufdatum lassen sich weiterhin ändern.",
+    "profile_hidden": "Inhalt verborgen: Nur der vollständige Link (mit Schlüssel) öffnet diese Freigabe.",
+    "file_decrypt_error": "Die Datei konnte nicht entschlüsselt werden. Sie ist beschädigt oder der Schlüssel im Link ist falsch.",
+    "preview_too_large": "Diese Datei ist für die Vorschau zu groß. Lade sie herunter.",
+    "meta_too_long": "Die Notiz oder ein Dateiname ist für eine Ende-zu-Ende-verschlüsselte Freigabe zu lang. Kürze sie und versuche es erneut.",
+    "download_too_large": "Diese Datei ist zu groß, um sie in diesem Browser ohne den Download-Helfer zu speichern (private Fenster blockieren ihn oft). Öffne den Link in einem normalen Chrome-, Edge- oder Firefox-Fenster.",
+    "paste_too_large": "Dieser Text ist zu lang (maximal {{max}} MB)."
   }
 }

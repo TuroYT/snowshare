@@ -6,6 +6,7 @@
  */
 import path from "node:path";
 import { unlink } from "node:fs/promises";
+import { E2E_META_MAX_LENGTH, isE2eText, parseE2eFlag } from "./e2e-format.js";
 
 // Upload metadata keys written by the server (they override any client-supplied value)
 export const CTX_IP = "ss_ip";
@@ -52,6 +53,7 @@ interface ShareRecord {
   isBulk?: boolean;
   ownerId?: string | null;
   ipSource?: string | null;
+  e2e?: boolean;
 }
 
 /** The subset of the shared libs (prisma, upload-share, quota-shared, files, storage, webhooks) used here. */
@@ -70,6 +72,7 @@ export interface TusLibs {
           relativePath: string;
           size: bigint;
           mimeType: string;
+          e2eMeta?: string | null;
         };
       }): Promise<unknown>;
     };
@@ -114,6 +117,8 @@ export interface RawUploadOptions {
   expiresAt?: string | null;
   maxViews?: string | null;
   note?: string | null;
+  e2e?: string | null;
+  e2eMeta?: string | null;
 }
 
 export function parseCookies(cookieHeader: string): Record<string, string> {
@@ -291,7 +296,35 @@ export function rawUploadOptions(metadata: UploadMetadata): RawUploadOptions {
     expiresAt: metadata.expiresAt,
     maxViews: metadata.maxViews,
     note: metadata.note,
+    e2e: metadata.e2e,
+    e2eMeta: metadata.e2eMeta,
   };
+}
+
+/**
+ * Encrypted name, path and type of a file sent to an end-to-end encrypted bulk share (null
+ * otherwise). An upload must match its share: no plaintext file in an E2E share, and no
+ * encrypted metadata on a plaintext one.
+ */
+export function resolveE2eFileMeta(
+  metadata: UploadMetadata,
+  shareIsE2e: boolean,
+  isBulk: boolean
+): string | null {
+  const fileMeta = metadata.e2eFileMeta || null;
+  const invalid = () => tusError(400, JSON.stringify({ error: "E2E_INVALID_PAYLOAD" }));
+  if (parseE2eFlag(metadata.e2e) !== shareIsE2e) throw invalid();
+  if (!shareIsE2e) {
+    if (fileMeta !== null) throw invalid();
+    return null;
+  }
+  // A single-file share keeps the file name in the share metadata instead
+  if (!isBulk) {
+    if (fileMeta !== null) throw invalid();
+    return null;
+  }
+  if (!isE2eText(fileMeta, E2E_META_MAX_LENGTH)) throw invalid();
+  return fileMeta;
 }
 
 /** Returns the existing bulk share for a subsequent file, after checking the uploader owns it. */
@@ -316,14 +349,50 @@ export async function getOwnedBulkShare(
   return share;
 }
 
+/**
+ * Returns the share a finished upload belongs to: the existing bulk share for a subsequent
+ * file, or a new share. `created` tells the caller to roll the new share back on failure.
+ */
+async function resolveTargetShare(
+  libs: TusLibs,
+  metadata: UploadMetadata,
+  context: TusUploadContext,
+  { isBulk, size }: { isBulk: boolean; size: number }
+): Promise<{ share: ShareRecord; e2eMeta: string | null; created: boolean }> {
+  const bulkShareId = metadata.bulkShareId || "";
+  if (isBulk && bulkShareId) {
+    const share = await getOwnedBulkShare(libs, bulkShareId, context);
+    return { share, e2eMeta: resolveE2eFileMeta(metadata, !!share.e2e, isBulk), created: false };
+  }
+  const options = await libs.resolveUploadOptions(rawUploadOptions(metadata), context, {
+    anonExpiry: "clamp",
+  });
+  const e2eMeta = resolveE2eFileMeta(metadata, parseE2eFlag(metadata.e2e), isBulk);
+  const share = await libs.createFileShareRecord(options, context, { isBulk, size });
+  return { share, e2eMeta, created: true };
+}
+
+/** Removes the tus metadata file of a stored upload (already gone is fine). */
+async function removeTusMetadata(tusFilePath: string): Promise<void> {
+  await unlink(`${tusFilePath}.json`).catch((error) => {
+    if (error.code !== "ENOENT") console.error("[Upload] Failed to remove tus metadata:", error);
+  });
+}
+
 /** Links the stored file to its share; removes the file from storage if that fails. */
 export async function recordStoredFile(
   libs: Pick<TusLibs, "prisma" | "deleteFromStorage">,
   share: ShareRecord,
   finalFileName: string,
-  info: { filename: string; relativePath: string; size: number; mimeType?: string | null }
+  info: {
+    filename: string;
+    relativePath: string;
+    size: number;
+    mimeType?: string | null;
+    e2eMeta?: string | null;
+  }
 ): Promise<void> {
-  const { filename, relativePath, size, mimeType } = info;
+  const { filename, relativePath, size, mimeType, e2eMeta } = info;
   try {
     if (share.isBulk) {
       await libs.prisma.shareFile.create({
@@ -334,6 +403,7 @@ export async function recordStoredFile(
           relativePath,
           size: BigInt(size),
           mimeType: mimeType || "application/octet-stream",
+          ...(e2eMeta ? { e2eMeta } : {}),
         },
       });
     } else {
@@ -406,6 +476,8 @@ export function createTusHooks({ loadLibs, getRequestContext, tusTempDir }: TusH
             anonExpiry: "clamp",
           });
         }
+        // The share of a subsequent bulk file is checked on finish; refuse malformed data now
+        resolveE2eFileMeta(metadata, parseE2eFlag(metadata.e2e), metadata.isBulk === "true");
 
         // Persist who uploads with the upload itself: survives restarts and slow uploads
         return {
@@ -434,7 +506,6 @@ export function createTusHooks({ loadLibs, getRequestContext, tusTempDir }: TusH
 
       const filename = metadata.filename || "upload";
       const isBulk = metadata.isBulk === "true";
-      const bulkShareId = metadata.bulkShareId || "";
       const size = upload.size ?? upload.offset ?? 0;
       const tusFilePath = path.join(tusTempDir, upload.id);
 
@@ -446,29 +517,20 @@ export function createTusHooks({ loadLibs, getRequestContext, tusTempDir }: TusH
         // The creation check reserves nothing: other shares may have been stored since
         await assertWithinLimits(libs, context, size);
 
-        let share: ShareRecord;
-        if (isBulk && bulkShareId) {
-          share = await getOwnedBulkShare(libs, bulkShareId, context);
-        } else {
-          const options = await libs.resolveUploadOptions(rawUploadOptions(metadata), context, {
-            anonExpiry: "clamp",
-          });
-          share = await libs.createFileShareRecord(options, context, { isBulk, size });
-          createdShareId = share.id;
-        }
+        const target = await resolveTargetShare(libs, metadata, context, { isBulk, size });
+        const { share, e2eMeta } = target;
+        if (target.created) createdShareId = share.id;
 
         const finalFileName = libs.generateSafeFilename(filename, share.id, { unique: isBulk });
         await libs.moveToStorage(tusFilePath, finalFileName);
-        await unlink(`${tusFilePath}.json`).catch((error) => {
-          if (error.code !== "ENOENT")
-            console.error("[Upload] Failed to remove tus metadata:", error);
-        });
+        await removeTusMetadata(tusFilePath);
 
         await recordStoredFile(libs, share, finalFileName, {
           filename,
           relativePath,
           size,
           mimeType: metadata.filetype,
+          e2eMeta,
         });
         if (createdShareId) void libs.emitShareEvent("share.created", share);
 

@@ -9,7 +9,11 @@ import {
   consumeView,
   createDownloadToken,
   DOWNLOAD_TOKEN_TTL_SECONDS,
+  isShareExpired,
+  readDownloadToken,
 } from "@/lib/share-access";
+import { DOWNLOAD_GRANT_MAX_SECONDS } from "@/lib/share-constants";
+import { prisma } from "@/lib/prisma";
 import { streamStoredFile } from "@/lib/file-response";
 import { getClientIp } from "@/lib/getClientIp";
 
@@ -52,7 +56,14 @@ async function handleInfo(request: NextRequest, slug: string, password: string |
     requiresPassword: false,
     isBulk: false,
     note: result.share?.note ?? null,
+    // End-to-end encrypted: the real name, type and note are in e2eMeta (ciphertext) and
+    // fileSize is the encrypted size; the page decrypts both with the key from the link
+    ...e2eFields(result),
   });
+}
+
+function e2eFields(result: FileShareResult) {
+  return result.share?.e2e ? { e2e: true, e2eMeta: result.share.e2eMeta ?? null } : {};
 }
 
 function bulkInfoResponse(request: NextRequest, result: FileShareResult) {
@@ -63,6 +74,7 @@ function bulkInfoResponse(request: NextRequest, result: FileShareResult) {
     name: file.originalName,
     path: file.relativePath || file.originalName,
     size: Number(file.size),
+    ...(share.e2e ? { e2eMeta: file.e2eMeta ?? null } : {}),
   }));
 
   const locale = detectLocale(request);
@@ -78,6 +90,7 @@ function bulkInfoResponse(request: NextRequest, result: FileShareResult) {
     accessToken: share.password
       ? createDownloadToken(share.id, "access", getClientIp(request))
       : undefined,
+    ...e2eFields(result),
   });
 }
 
@@ -118,6 +131,41 @@ async function handleDownload(request: NextRequest, slug: string, password: stri
   });
 }
 
+/**
+ * Response for the "refresh" action: swaps a still valid download token of an end-to-end
+ * encrypted share for a new one, without counting another view. The browser builds the ZIP
+ * of such a share itself and opens each file in turn, which can take longer than a token
+ * lives; plain shares are zipped by the server in one request and never need this.
+ */
+async function handleRefresh(request: NextRequest, slug: string, token: unknown) {
+  if (typeof token !== "string" || !token) {
+    return apiError(request, ErrorCode.INVALID_REQUEST);
+  }
+  const share = await prisma.share.findUnique({
+    where: { slug },
+    select: { id: true, type: true, e2e: true, expiresAt: true },
+  });
+  if (!share || share.type !== "FILE") {
+    return apiError(request, ErrorCode.FILE_NOT_FOUND);
+  }
+  const clientIp = getClientIp(request);
+  const claims = share.e2e ? readDownloadToken(token, share.id, clientIp) : null;
+  // The renewed token keeps the time of the original grant: one counted view cannot be
+  // stretched into unlimited access by renewing forever.
+  const grantEndsAt = claims?.grantedAt != null ? claims.grantedAt + DOWNLOAD_GRANT_MAX_SECONDS : 0;
+  const ttl = Math.min(DOWNLOAD_TOKEN_TTL_SECONDS, grantEndsAt - Math.floor(Date.now() / 1000));
+  if (claims?.purpose !== "download" || claims.grantedAt === null || ttl <= 0) {
+    return apiError(request, ErrorCode.TOKEN_INVALID_OR_EXPIRED);
+  }
+  if (isShareExpired(share)) {
+    return apiError(request, ErrorCode.SHARE_EXPIRED);
+  }
+  return NextResponse.json({
+    token: createDownloadToken(share.id, "download", clientIp, ttl, claims.grantedAt),
+    tokenExpiresIn: ttl,
+  });
+}
+
 // Handle POST requests for file info and download actions
 export async function POST(
   request: NextRequest,
@@ -140,7 +188,11 @@ export async function POST(
     return apiError(request, ErrorCode.INVALID_REQUEST);
   }
 
-  const { action, password } = body as { action?: unknown; password?: unknown };
+  const { action, password, token } = body as {
+    action?: unknown;
+    password?: unknown;
+    token?: unknown;
+  };
 
   if (!action || typeof action !== "string") {
     return apiError(request, ErrorCode.INVALID_REQUEST);
@@ -156,6 +208,10 @@ export async function POST(
 
     if (action === "download") {
       return await handleDownload(request, slug, password ?? undefined);
+    }
+
+    if (action === "refresh") {
+      return await handleRefresh(request, slug, token);
     }
 
     return apiError(request, ErrorCode.INVALID_REQUEST);

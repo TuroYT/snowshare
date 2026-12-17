@@ -177,6 +177,22 @@ describe("POST /api/shares/send-email", () => {
       expect(getRemainingEvents("sendEmail", "user-1")).toBe(30);
     });
 
+    it("refuses an end-to-end encrypted share and gives the reserved hits back", async () => {
+      mockFindFirst.mockResolvedValue({ ...existingShare, e2e: true });
+      const res = await POST(makeRequest({ slug: "abc123", recipients: recipients(5, "a") }));
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe("E2E_EMAIL_UNAVAILABLE");
+      expect(mockSendShareEmail).not.toHaveBeenCalled();
+      expect(getRemainingEvents("sendEmail", "user-1")).toBe(30);
+    });
+
+    it("still sends for a share with e2e explicitly false", async () => {
+      mockFindFirst.mockResolvedValue({ ...existingShare, e2e: false });
+      const res = await POST(makeRequest({ slug: "abc123", recipients: recipients(2, "a") }));
+      expect(res.status).toBe(200);
+      expect(getRemainingEvents("sendEmail", "user-1")).toBe(28);
+    });
+
     it("does not consume quota for invalid addresses", async () => {
       const res = await POST(
         makeRequest({ slug: "abc123", recipients: ["ok@example.com", "bad"] })

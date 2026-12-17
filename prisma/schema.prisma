@@ -108,6 +108,11 @@ model Share {
   /// Paste content encrypted with the share password (password-protected pastes)
   pasteEncrypted Boolean   @default(false)
   pastelanguage pasteType?
+  /// End-to-end encrypted share: content, file names and note are encrypted in the browser
+  /// with a key that only exists in the share URL fragment (see src/lib/e2e-format.ts)
+  e2e           Boolean    @default(false)
+  /// Encrypted share metadata of an E2E file share (note, single-file name and type)
+  e2eMeta       String?
   urlOriginal   String?
   slug          String     @unique
   password      String?
@@ -138,6 +143,8 @@ model ShareFile {
   relativePath  String?
   size          BigInt
   mimeType      String?
+  /// Encrypted name, relative path and type of a file in an E2E share
+  e2eMeta       String?
   createdAt     DateTime @default(now())
 
   @@index([shareId, relativePath])

@@ -863,7 +863,11 @@
       "paste_content_required_for_password_change": "Wpisz ponownie treść, aby zmienić lub usunąć hasło chronionego wklejenia.",
       "paste_password_required_for_content_change": "Podaj hasło (obecne lub nowe), aby zmienić treść chronionego wklejenia.",
       "password_unchanged": "Nowe hasło musi różnić się od obecnego",
-      "concurrent_update": "Twoje konto zmieniło się podczas zapisywania. Odśwież stronę i spróbuj ponownie."
+      "concurrent_update": "Twoje konto zmieniło się podczas zapisywania. Odśwież stronę i spróbuj ponownie.",
+      "e2e_invalid_payload": "Zaszyfrowana treść jest nieprawidłowa. Odśwież stronę i spróbuj ponownie.",
+      "e2e_content_locked": "Ten udział jest szyfrowany end-to-end: jego treści nie można zmienić.",
+      "e2e_key_required": "Ten udział jest szyfrowany end-to-end, a link nie zawiera klucza. Otwórz pełny link, razem z częścią po #.",
+      "e2e_email_unavailable": "Udziałów szyfrowanych end-to-end nie można stąd wysłać e-mailem. Wyślij pełny link samodzielnie."
     },
     "file_protected": "Chroniony plik",
     "file_count": "Pliki: {{count}}",
@@ -946,7 +950,9 @@
     "protected_file": "Plik chroniony hasłem",
     "protected_paste": "Paste chroniony hasłem",
     "unavailable": "To udostępnienie nie jest już dostępne",
-    "shared_via": "Udostępnione przez {{appName}}"
+    "shared_via": "Udostępnione przez {{appName}}",
+    "e2e_file": "Zaszyfrowany plik",
+    "e2e_paste": "Zaszyfrowana wklejka"
   },
   "reverse_shares": {
     "title": "Prośby o pliki",
@@ -1007,5 +1013,23 @@
   },
   "api_docs": {
     "title": "Dokumentacja API"
+  },
+  "e2e": {
+    "toggle_label": "Szyfrowanie end-to-end",
+    "toggle_desc_paste": "Tekst jest szyfrowany w Twojej przeglądarce. Serwer nie może go odczytać.",
+    "toggle_desc_file": "Pliki, ich nazwy i notatka są szyfrowane w Twojej przeglądarce. Serwer nie może ich odczytać.",
+    "toggle_warning": "Klucz jest tylko w linku. Zachowaj pełny link: bez niego nikt nie otworzy udziału, nawet Ty.",
+    "success_notice": "Szyfrowanie end-to-end. Klucz to część po # w tym linku i nie jest zapisany nigdzie indziej. Skopiuj teraz pełny link: jeśli go zgubisz, udziału nie da się otworzyć.",
+    "encrypt_error": "Szyfrowanie nie powiodło się w tej przeglądarce.",
+    "key_missing": "Ten udział jest szyfrowany end-to-end, ale link nie zawiera klucza. Otwórz pełny link, razem z częścią po #.",
+    "key_invalid": "Klucz w linku nie otwiera tego udziału. Sprawdź, czy link został skopiowany w całości.",
+    "badge": "Szyfrowanie end-to-end",
+    "profile_locked": "Szyfrowanie end-to-end: treści nie można tu zmienić. Nadal możesz zmienić hasło i datę wygaśnięcia.",
+    "profile_hidden": "Treść ukryta: udział otwiera tylko pełny link (z kluczem).",
+    "file_decrypt_error": "Nie udało się odszyfrować pliku. Może być uszkodzony albo klucz w linku jest błędny.",
+    "preview_too_large": "Ten plik jest za duży na podgląd. Pobierz go.",
+    "meta_too_long": "Notatka lub nazwa pliku jest za długa dla udostępnienia szyfrowanego end-to-end. Skróć ją i spróbuj ponownie.",
+    "download_too_large": "Ten plik jest za duży, aby zapisać go w tej przeglądarce bez pomocnika pobierania (okna prywatne często go blokują). Otwórz link w zwykłym oknie Chrome, Edge lub Firefox.",
+    "paste_too_large": "Ten tekst jest za długi (maksymalnie {{max}} MB)."
   }
 }

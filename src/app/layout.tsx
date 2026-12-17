@@ -6,6 +6,7 @@ import NextAuthProvider, { LanguageSync } from "@/components/NextAuthProvider";
 import { ThemeInitializer } from "@/components/ThemeInitializer";
 import { Toaster } from "@/components/ui/Toast";
 import PlausibleProvider from "next-plausible";
+import PlausiblePageviews from "@/components/PlausiblePageviews";
 import LoadingScreen from "@/components/LoadingScreen";
 import { Suspense } from "react";
 import "@/i18n/client";
@@ -59,6 +60,8 @@ export default function RootLayout({
           selfHosted={true}
           trackLocalhost={true}
           enabled={telemetryEnabled}
+          // Pageviews are sent by PlausiblePageviews without the #fragment (E2E share keys)
+          manualPageviews={true}
         />
       </head>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
@@ -69,6 +72,7 @@ export default function RootLayout({
               <LanguageSync />
             </Suspense>
             <Toaster />
+            {telemetryEnabled && <PlausiblePageviews />}
           </NextAuthProvider>
         </NextThemesProvider>
       </body>

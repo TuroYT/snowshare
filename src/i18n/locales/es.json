@@ -863,7 +863,11 @@
       "paste_content_required_for_password_change": "Vuelve a introducir el contenido para cambiar o quitar la contraseña de un paste protegido.",
       "paste_password_required_for_content_change": "Introduce una contraseña (actual o nueva) para cambiar el contenido de un paste protegido.",
       "password_unchanged": "La nueva contraseña debe ser distinta de la actual",
-      "concurrent_update": "Tu cuenta cambió mientras guardabas. Recarga la página e inténtalo de nuevo."
+      "concurrent_update": "Tu cuenta cambió mientras guardabas. Recarga la página e inténtalo de nuevo.",
+      "e2e_invalid_payload": "El contenido cifrado no es válido. Recarga la página e inténtalo de nuevo.",
+      "e2e_content_locked": "Este enlace está cifrado de extremo a extremo: su contenido no se puede modificar.",
+      "e2e_key_required": "Este enlace está cifrado de extremo a extremo y no tiene clave. Abre el enlace completo, incluida la parte después de #.",
+      "e2e_email_unavailable": "Los contenidos cifrados de extremo a extremo no se pueden enviar por correo desde aquí. Envía tú mismo el enlace completo."
     },
     "file_protected": "Archivo protegido",
     "file_count": "{{count}} archivos",
@@ -946,7 +950,9 @@
     "protected_file": "Archivo protegido con contraseña",
     "protected_paste": "Paste protegido con contraseña",
     "unavailable": "Este enlace compartido ya no está disponible",
-    "shared_via": "Compartido mediante {{appName}}"
+    "shared_via": "Compartido mediante {{appName}}",
+    "e2e_file": "Archivo cifrado",
+    "e2e_paste": "Paste cifrado"
   },
   "reverse_shares": {
     "title": "Solicitudes de archivos",
@@ -1007,5 +1013,23 @@
   },
   "api_docs": {
     "title": "Referencia de la API"
+  },
+  "e2e": {
+    "toggle_label": "Cifrado de extremo a extremo",
+    "toggle_desc_paste": "El texto se cifra en tu navegador. El servidor no puede leerlo.",
+    "toggle_desc_file": "Los archivos, sus nombres y la nota se cifran en tu navegador. El servidor no puede leerlos.",
+    "toggle_warning": "La clave solo está en el enlace. Guarda el enlace completo: sin él, nadie puede abrir el contenido, ni siquiera tú.",
+    "success_notice": "Cifrado de extremo a extremo. La clave es la parte después de # en este enlace y no se guarda en ningún otro sitio. Copia ahora el enlace completo: si lo pierdes, no se podrá abrir.",
+    "encrypt_error": "El cifrado ha fallado en este navegador.",
+    "key_missing": "Este contenido está cifrado de extremo a extremo, pero el enlace no tiene clave. Abre el enlace completo, incluida la parte después de #.",
+    "key_invalid": "La clave del enlace no abre este contenido. Comprueba que el enlace se copió completo.",
+    "badge": "Cifrado de extremo a extremo",
+    "profile_locked": "Cifrado de extremo a extremo: el contenido no se puede modificar aquí. Puedes cambiar la contraseña y la caducidad.",
+    "profile_hidden": "Contenido oculto: solo el enlace completo (con su clave) lo abre.",
+    "file_decrypt_error": "No se pudo descifrar el archivo. Puede estar dañado o la clave del enlace es incorrecta.",
+    "preview_too_large": "Este archivo es demasiado grande para la vista previa. Descárgalo.",
+    "meta_too_long": "La nota o un nombre de archivo es demasiado largo para un enlace cifrado de extremo a extremo. Acórtalo y vuelve a intentarlo.",
+    "download_too_large": "Este archivo es demasiado grande para guardarlo en este navegador sin su asistente de descarga (las ventanas privadas suelen bloquearlo). Abre el enlace en una ventana normal de Chrome, Edge o Firefox.",
+    "paste_too_large": "Este texto es demasiado largo (máximo {{max}} MB)."
   }
 }

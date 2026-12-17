@@ -23,6 +23,7 @@ type EditableShare = {
   urlOriginal: string | null;
   paste: string | null;
   pasteEncrypted: boolean;
+  e2e: boolean;
 };
 
 type ShareUpdateBody = {
@@ -58,6 +59,18 @@ function parseNewPassword(request: NextRequest, value: unknown): string | null |
   return value;
 }
 
+/** Checks the new paste content and language, when given; returns an error response or null. */
+function validatePasteFields(request: NextRequest, data: ShareUpdateBody): NextResponse | null {
+  const { paste, pastelanguage } = data;
+  if (paste !== undefined && (typeof paste !== "string" || paste.length > MAX_PASTE_SIZE)) {
+    return apiError(request, ErrorCode.PASTE_CONTENT_REQUIRED);
+  }
+  if (pastelanguage !== undefined && !isValidPasteLanguage(pastelanguage as string)) {
+    return apiError(request, ErrorCode.PASTE_LANGUAGE_INVALID);
+  }
+  return null;
+}
+
 /**
  * Applies the paste content and language changes, or returns an error response.
  * Encrypted pastes work like protected links: changing the content or the password of one
@@ -70,16 +83,18 @@ function applyPasteUpdate(
   newPassword: string | null | undefined,
   updateData: Prisma.ShareUpdateInput
 ): NextResponse | null {
-  if (data.paste !== undefined) {
-    if (typeof data.paste !== "string" || data.paste.length > MAX_PASTE_SIZE) {
-      return apiError(request, ErrorCode.PASTE_CONTENT_REQUIRED);
+  if (share.e2e) {
+    // The content is encrypted with a key the server never had: it cannot be edited here, and
+    // a password change only replaces the access check (the content does not depend on it)
+    if (data.paste !== undefined || data.pastelanguage !== undefined) {
+      return apiError(request, ErrorCode.E2E_CONTENT_LOCKED);
     }
+    return null;
   }
 
+  const invalid = validatePasteFields(request, data);
+  if (invalid) return invalid;
   if (data.pastelanguage !== undefined) {
-    if (!isValidPasteLanguage(data.pastelanguage as string)) {
-      return apiError(request, ErrorCode.PASTE_LANGUAGE_INVALID);
-    }
     updateData.pastelanguage = data.pastelanguage as $Enums.pasteType;
   }
 
@@ -248,6 +263,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         urlOriginal: true,
         paste: true,
         pasteEncrypted: true,
+        e2e: true,
       },
     });
 

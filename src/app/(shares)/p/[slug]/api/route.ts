@@ -17,6 +17,7 @@ const PASTE_SELECT = {
   type: true,
   paste: true,
   pasteEncrypted: true,
+  e2e: true,
   pastelanguage: true,
   password: true,
   createdAt: true,
@@ -39,8 +40,27 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 /**
+ * End-to-end encrypted pastes can only be read with the key from the link fragment, which the
+ * server never sees. The page says whether it has one (`hasKey`): without it, refuse before a
+ * view is counted, so opening a link that lost its key does not burn a view.
+ */
+function missingKeyResponse(request: NextRequest, share: PasteShare, hasKey: boolean) {
+  if (!share.e2e || hasKey) return null;
+  const locale = detectLocale(request);
+  return jsonResponse(
+    {
+      error: translate(locale, "api.errors.e2e_key_required"),
+      requiresKey: true,
+      e2e: true,
+    },
+    400
+  );
+}
+
+/**
  * Counts the view, logs the access and returns the paste content, decrypted with the
- * (already verified) password when it is stored encrypted.
+ * (already verified) password when it is stored encrypted. End-to-end encrypted content is
+ * returned as stored: the page decrypts it with the key from the link.
  */
 async function servePaste(request: NextRequest, share: PasteShare, password?: string) {
   let paste = share.paste;
@@ -63,6 +83,7 @@ async function servePaste(request: NextRequest, share: PasteShare, password?: st
     success: true,
     data: {
       paste,
+      e2e: share.e2e,
       language: share.pastelanguage,
       slug: share.slug,
       createdAt: share.createdAt,
@@ -110,6 +131,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         403
       );
     }
+
+    const hasKey = new URL(request.url).searchParams.get("hasKey") === "1";
+    const keyMissing = missingKeyResponse(request, share, hasKey);
+    if (keyMissing) return keyMissing;
 
     return servePaste(request, share);
   } catch (error) {
@@ -164,6 +189,9 @@ export async function POST(
 
     const denied = await verifySharePassword(request, share, password);
     if (denied) return accessDeniedResponse(request, denied);
+
+    const keyMissing = missingKeyResponse(request, share, body.hasKey === true);
+    if (keyMissing) return keyMissing;
 
     return servePaste(request, share, password);
   } catch (error) {

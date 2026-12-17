@@ -123,3 +123,41 @@ describe.each([
     expect((await res.json()).code).toBe(ErrorCode.INVALID_MAX_VIEWS);
   });
 });
+
+describe("POST /api/shares end-to-end encryption flag", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (getServerSession as jest.Mock).mockResolvedValue({ user: { id: "u1" } });
+    mockPaste.mockResolvedValue({ share: { id: "s1", slug: "abc" } });
+  });
+
+  const paste = (e2e?: unknown) =>
+    req(
+      JSON.stringify({
+        type: "PASTE",
+        paste: "e2e1." + "A".repeat(16) + "." + "B".repeat(40),
+        pastelanguage: "PLAINTEXT",
+        ...(e2e === undefined ? {} : { e2e }),
+      })
+    );
+
+  it.each([
+    [true, true],
+    ["1", true],
+    ["true", true],
+    [false, false],
+    [1, false],
+    ["yes", false],
+    [undefined, false],
+  ])("passes e2e=%p to createPasteShare as %p", async (value, expected) => {
+    await createInternal(paste(value));
+    expect(mockPaste.mock.calls[0][0].e2e).toBe(expected);
+  });
+
+  it("returns the service error for an invalid e2e payload", async () => {
+    mockPaste.mockResolvedValueOnce({ errorCode: ErrorCode.E2E_INVALID_PAYLOAD });
+    const res = await createInternal(paste(true));
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe(ErrorCode.E2E_INVALID_PAYLOAD);
+  });
+});

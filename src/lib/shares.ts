@@ -9,6 +9,7 @@ import {
   MAX_PASTE_SIZE,
 } from "@/lib/constants";
 import { getClientIp } from "@/lib/getClientIp";
+import { isE2eText, maxE2ePasteLength } from "@/lib/e2e-format";
 import { lookupIpGeolocation } from "@/lib/ip-geolocation";
 import { emitShareEvent } from "@/lib/webhooks";
 import {
@@ -248,6 +249,35 @@ export interface CreatePasteShareParams {
   password?: string;
   /** Positive integer or numeric string; anything else is rejected with INVALID_MAX_VIEWS */
   maxViews?: unknown;
+  /**
+   * End-to-end encrypted paste: `paste` is ciphertext (`e2e1.…`) holding the content and its
+   * language, encrypted in the browser; the server stores it as is.
+   */
+  e2e?: boolean;
+}
+
+/** Checks the paste content (plaintext or end-to-end ciphertext) and its language. */
+function validatePasteContent(
+  paste: unknown,
+  pastelanguage: unknown,
+  e2e: boolean
+): ShareCreationResult | null {
+  if (typeof paste !== "string" || paste.length < 1) {
+    return { errorCode: ErrorCode.PASTE_CONTENT_EMPTY };
+  }
+  if (e2e && !isE2eText(paste, maxE2ePasteLength(MAX_PASTE_SIZE))) {
+    return { errorCode: ErrorCode.E2E_INVALID_PAYLOAD };
+  }
+  if (!e2e && paste.length > MAX_PASTE_SIZE) {
+    return {
+      errorCode: ErrorCode.FILE_TOO_LARGE,
+      params: { maxSizeMB: Math.round(MAX_PASTE_SIZE / (1024 * 1024)) },
+    };
+  }
+  if (typeof pastelanguage !== "string" || !isValidPasteLanguage(pastelanguage)) {
+    return { errorCode: ErrorCode.PASTE_LANGUAGE_INVALID };
+  }
+  return null;
 }
 
 export async function createPasteShare(
@@ -255,21 +285,11 @@ export async function createPasteShare(
 ): Promise<ShareCreationResult> {
   const { context, expiresAt, maxViews } = params;
   const { paste, pastelanguage } = params;
+  const e2e = params.e2e === true;
   let { slug, password } = params;
 
-  if (typeof paste !== "string" || paste.length < 1) {
-    return { errorCode: ErrorCode.PASTE_CONTENT_EMPTY };
-  }
-  if (paste.length > MAX_PASTE_SIZE) {
-    return {
-      errorCode: ErrorCode.FILE_TOO_LARGE,
-      params: { maxSizeMB: Math.round(MAX_PASTE_SIZE / (1024 * 1024)) },
-    };
-  }
-
-  if (typeof pastelanguage !== "string" || !isValidPasteLanguage(pastelanguage)) {
-    return { errorCode: ErrorCode.PASTE_LANGUAGE_INVALID };
-  }
+  const contentError = validatePasteContent(paste, pastelanguage, e2e);
+  if (contentError) return contentError;
 
   const typeError = validateOptionalStrings(slug, password);
   if (typeError) return typeError;
@@ -295,8 +315,10 @@ export async function createPasteShare(
     if (anonError) return anonError;
   }
 
-  // Encrypt the content with the plaintext password, then hash the password
-  const storedPaste = password ? encrypt(paste, password) : paste;
+  // Encrypt the content with the plaintext password, then hash the password. End-to-end
+  // encrypted content is already unreadable here: the password only gates access to it.
+  const serverEncrypted = !!password && !e2e;
+  const storedPaste = serverEncrypted ? encrypt(paste, password!) : paste;
   if (password) {
     password = await hashPassword(password);
   }
@@ -309,7 +331,8 @@ export async function createPasteShare(
 
   const created = await createShareRow({
     paste: storedPaste,
-    pasteEncrypted: !!password,
+    pasteEncrypted: serverEncrypted,
+    e2e,
     pastelanguage: pastelanguage as pasteType,
     expiresAt,
     slug,

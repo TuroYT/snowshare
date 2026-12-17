@@ -14,6 +14,7 @@ import { getUploadLimits } from "@/lib/quota-shared";
 import { getMimeType } from "@/lib/mime-types";
 import { getUploadDir, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/constants";
 import { getSettingsCached } from "@/lib/settings";
+import { E2E_META_MAX_LENGTH, isE2eText, parseE2eFlag } from "@/lib/e2e-format";
 import { deleteShareFiles, isS3Enabled, uploadToStorage } from "@/lib/storage";
 import { lookupIpGeolocation } from "@/lib/ip-geolocation";
 import { parseMaxViews } from "@/lib/max-views";
@@ -52,6 +53,10 @@ export interface RawUploadOptions {
   expiresAt?: string | Date | null;
   maxViews?: number | string | null;
   note?: string | null;
+  /** End-to-end encrypted share ("1"/"true"): see src/lib/e2e-format.ts */
+  e2e?: string | boolean | null;
+  /** Encrypted share metadata (note, single-file name and type) of an E2E share */
+  e2eMeta?: string | null;
 }
 
 export interface ResolvedUploadOptions {
@@ -60,6 +65,8 @@ export interface ResolvedUploadOptions {
   expiresAt: Date | null;
   maxViews: number | null;
   note: string | null;
+  e2e: boolean;
+  e2eMeta: string | null;
 }
 
 /** Rejects anonymous uploads when the admin disabled anonymous file sharing. */
@@ -77,6 +84,8 @@ export interface ValidatedUploadOptions {
   expiresAt: Date | null;
   maxViews: number | null;
   note: string | null;
+  e2e: boolean;
+  e2eMeta: string | null;
 }
 
 type AnonExpiryMode = "clamp" | "reject";
@@ -115,6 +124,47 @@ function parseUploadMaxViews(raw: RawUploadOptions["maxViews"]): number | null {
   return parsed.value;
 }
 
+async function validateUploadSlug(
+  raw: RawUploadOptions["slug"],
+  checkAvailability: boolean
+): Promise<string | null> {
+  const slug = raw?.trim() || null;
+  if (!slug) return null;
+  if (!isValidSlug(slug)) throw new UploadError(400, ErrorCode.SLUG_INVALID);
+  if (checkAvailability) {
+    const existing = await prisma.share.findUnique({ where: { slug }, select: { id: true } });
+    if (existing) throw new UploadError(409, ErrorCode.SLUG_ALREADY_TAKEN);
+  }
+  return slug;
+}
+
+function validateUploadPassword(raw: RawUploadOptions["password"]): string | null {
+  const password = raw?.trim() || null;
+  if (
+    password &&
+    (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH)
+  ) {
+    throw new UploadError(400, ErrorCode.PASSWORD_INVALID_LENGTH, {
+      min: PASSWORD_MIN_LENGTH,
+      max: PASSWORD_MAX_LENGTH,
+    });
+  }
+  return password;
+}
+
+/**
+ * End-to-end encrypted shares keep their note inside the encrypted metadata: a plaintext note
+ * would defeat the point, so only ciphertext is accepted.
+ */
+function validateE2eOptions(raw: RawUploadOptions): { e2e: boolean; e2eMeta: string | null } {
+  const e2e = parseE2eFlag(raw.e2e);
+  const e2eMeta = raw.e2eMeta || null;
+  if (e2eMeta !== null && !(e2e && isE2eText(e2eMeta, E2E_META_MAX_LENGTH))) {
+    throw new UploadError(400, ErrorCode.E2E_INVALID_PAYLOAD);
+  }
+  return { e2e, e2eMeta };
+}
+
 /**
  * Validates and normalizes user-supplied share options (no hashing, cheap to call early).
  *
@@ -133,38 +183,24 @@ export async function validateUploadOptions(
   } = {}
 ): Promise<ValidatedUploadOptions> {
   const maxViews = parseUploadMaxViews(raw.maxViews);
-
-  const slug = raw.slug?.trim() || null;
-  if (slug && !isValidSlug(slug)) {
-    throw new UploadError(400, ErrorCode.SLUG_INVALID);
-  }
-  if (slug && checkSlugAvailability) {
-    const existing = await prisma.share.findUnique({ where: { slug }, select: { id: true } });
-    if (existing) throw new UploadError(409, ErrorCode.SLUG_ALREADY_TAKEN);
-  }
+  const slug = await validateUploadSlug(raw.slug, checkSlugAvailability);
 
   let expiresAt = parseRequestedExpiry(raw.expiresAt, anonExpiry);
   if (!context.isAuthenticated) {
     expiresAt = applyAnonExpiryLimit(expiresAt, anonExpiry);
   }
 
-  const password = raw.password?.trim() || null;
-  if (
-    password &&
-    (password.length < PASSWORD_MIN_LENGTH || password.length > PASSWORD_MAX_LENGTH)
-  ) {
-    throw new UploadError(400, ErrorCode.PASSWORD_INVALID_LENGTH, {
-      min: PASSWORD_MIN_LENGTH,
-      max: PASSWORD_MAX_LENGTH,
-    });
-  }
+  const password = validateUploadPassword(raw.password);
+  const { e2e, e2eMeta } = validateE2eOptions(raw);
 
   return {
     slug,
     password,
     expiresAt,
     maxViews,
-    note: raw.note?.slice(0, MAX_NOTE_LENGTH) || null,
+    note: e2e ? null : raw.note?.slice(0, MAX_NOTE_LENGTH) || null,
+    e2e,
+    e2eMeta,
   };
 }
 
@@ -250,6 +286,8 @@ export async function createFileShareRecord(
         isBulk,
         maxViews: options.maxViews,
         note: options.note,
+        e2e: options.e2e,
+        e2eMeta: options.e2eMeta,
       },
     });
     lookupIpGeolocation(context.clientIp);

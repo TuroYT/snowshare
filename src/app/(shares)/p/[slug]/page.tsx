@@ -28,6 +28,8 @@ import ShareUnavailable from "@/components/shareComponents/ShareUnavailable";
 import ShareViewSkeleton from "@/components/shareComponents/ShareViewSkeleton";
 import { Badge, Button, Input, toast } from "@/components/ui";
 import { copyText } from "@/lib/clipboard";
+import { decryptJson, importE2eKey, readKeyFromLocation } from "@/lib/client/e2e-crypto";
+import type { E2ePastePayload } from "@/components/pasteShareComponents/ManageCodeBlock";
 
 function escapeHtml(text: string): string {
   return text
@@ -41,6 +43,8 @@ function escapeHtml(text: string): string {
 interface PasteData {
   paste: string;
   language: string;
+  /** End-to-end encrypted: `paste` is ciphertext until decrypted with the key from the link */
+  e2e?: boolean;
   slug: string;
   createdAt: string;
   expiresAt?: string;
@@ -52,6 +56,28 @@ interface ApiResponse {
   data?: PasteData;
   error?: string;
   requiresPassword?: boolean;
+  requiresKey?: boolean;
+}
+
+type Translate = ReturnType<typeof useTranslation>["t"];
+
+/**
+ * Decrypts an end-to-end encrypted paste with the key from the link fragment. Throws a
+ * translated message when the key is missing or does not open the content.
+ */
+async function openPaste(data: PasteData, t: Translate): Promise<PasteData> {
+  if (!data.e2e) return data;
+  const encodedKey = readKeyFromLocation();
+  if (!encodedKey) throw new Error(t("e2e.key_missing"));
+  try {
+    const key = await importE2eKey(encodedKey);
+    const payload = await decryptJson<E2ePastePayload>(key, data.paste);
+    if (typeof payload?.t !== "string") throw new Error("Invalid payload");
+    return { ...data, paste: payload.t, language: payload.l || "plaintext" };
+  } catch (error) {
+    console.error("Paste decryption failed:", error);
+    throw new Error(t("e2e.key_invalid"), { cause: error });
+  }
 }
 
 const PasteViewPage = () => {
@@ -76,7 +102,10 @@ const PasteViewPage = () => {
       setRequiresPassword(false);
 
       try {
-        const res = await fetch(`/p/${slug}/api`, {
+        // Tells the server the link has a key, so it can refuse (without counting a view)
+        // an encrypted paste opened from a link that lost it
+        const hasKey = readKeyFromLocation() ? "?hasKey=1" : "";
+        const res = await fetch(`/p/${slug}/api${hasKey}`, {
           method: "GET",
           headers: {
             "Content-Type": "application/json",
@@ -87,7 +116,14 @@ const PasteViewPage = () => {
         const data: ApiResponse = await res.json();
 
         if (res.ok && data.success && data.data) {
-          setPasteData(data.data);
+          try {
+            const opened = await openPaste(data.data, t);
+            if (!controller.signal.aborted) setPasteData(opened);
+          } catch (openError) {
+            if (!controller.signal.aborted) {
+              setError(openError instanceof Error ? openError.message : t("e2e.key_invalid"));
+            }
+          }
         } else if (res.status === 403 && data.requiresPassword) {
           setRequiresPassword(true);
           setError(data.error || t("paste_view.password_protected_error"));
@@ -172,9 +208,12 @@ const PasteViewPage = () => {
             {/* Header */}
             <div className="flex items-start justify-between mb-6 gap-4">
               <div className="min-w-0">
-                <Badge variant="muted" className="mb-2">
-                  {t("paste_view.title")}
-                </Badge>
+                <div className="flex flex-wrap gap-2 mb-2">
+                  <Badge variant="muted">{t("paste_view.title")}</Badge>
+                  {pasteData.e2e && (
+                    <Badge variant="muted">{t("e2e.badge", "End-to-end encrypted")}</Badge>
+                  )}
+                </div>
                 <h1 className="text-xl font-semibold text-[var(--foreground)] tracking-tight">
                   {t("paste_view.content_title")}
                 </h1>
@@ -254,13 +293,17 @@ const ProtectedForm: React.FC<{ slug: string; onSuccess: (data: PasteData) => vo
       const res = await fetch(`/p/${slug}/api`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ password, hasKey: !!readKeyFromLocation() }),
       });
 
       const response: ApiResponse = await res.json();
 
       if (res.ok && response.success && response.data) {
-        onSuccess(response.data);
+        try {
+          onSuccess(await openPaste(response.data, t));
+        } catch (openError) {
+          setError(openError instanceof Error ? openError.message : t("e2e.key_invalid"));
+        }
       } else {
         setError(response.error || t("paste_view.password_incorrect"));
       }

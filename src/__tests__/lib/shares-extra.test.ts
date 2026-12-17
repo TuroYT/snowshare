@@ -29,6 +29,7 @@ import { prisma } from "@/lib/prisma";
 import { getSettingsCached } from "@/lib/settings";
 import { generateRandomSlug } from "@/lib/security";
 import { MAX_PASTE_SIZE } from "@/lib/constants";
+import { maxE2ePasteLength } from "@/lib/e2e-format";
 import { ErrorCode } from "@/lib/api-errors";
 
 const mockCreate = prisma.share.create as jest.Mock;
@@ -172,6 +173,94 @@ describe("shares service (extra branches)", () => {
         password: "hashed_password123",
         maxViews: 3,
         type: "PASTE",
+      });
+    });
+    describe("end-to-end encrypted pastes", () => {
+      const e2eText = (bodyLength: number) =>
+        "e2e1." + "A".repeat(16) + "." + "B".repeat(bodyLength);
+      const e2eParams = { pastelanguage: "PLAINTEXT", context: authed, e2e: true };
+
+      it("stores a valid e2e paste as is with the e2e flag", async () => {
+        const paste = e2eText(40);
+        const r = await createPasteShare({ ...e2eParams, paste });
+        expect(r.share).toBeDefined();
+        expect(mockCreate.mock.calls[0][0].data).toMatchObject({
+          paste,
+          e2e: true,
+          pasteEncrypted: false,
+          type: "PASTE",
+        });
+      });
+
+      it.each([
+        ["plaintext", "hello world"],
+        ["a wrong prefix", "e2e2." + "A".repeat(16) + "." + "B".repeat(40)],
+        ["a short IV", "e2e1." + "A".repeat(15) + "." + "B".repeat(40)],
+        ["a long IV", "e2e1." + "A".repeat(17) + "." + "B".repeat(40)],
+        ["a ciphertext shorter than the GCM tag", e2eText(21)],
+        ["non base64url characters", "e2e1." + "A".repeat(16) + "." + "+".repeat(40)],
+      ])("rejects %s", async (_label, paste) => {
+        const r = await createPasteShare({ ...e2eParams, paste });
+        expect(r.errorCode).toBe(ErrorCode.E2E_INVALID_PAYLOAD);
+        expect(mockCreate).not.toHaveBeenCalled();
+      });
+
+      it("accepts the shortest valid ciphertext (22 characters)", async () => {
+        const r = await createPasteShare({ ...e2eParams, paste: e2eText(22) });
+        expect(r.share).toBeDefined();
+      });
+
+      it("rejects an e2e paste longer than the e2e limit without scanning it", async () => {
+        const limit = maxE2ePasteLength(MAX_PASTE_SIZE);
+        const r = await createPasteShare({
+          ...e2eParams,
+          paste: e2eText(limit - "e2e1.".length - 16 - 1 + 1),
+        });
+        expect(r.errorCode).toBe(ErrorCode.E2E_INVALID_PAYLOAD);
+        expect(mockCreate).not.toHaveBeenCalled();
+      });
+
+      it("does not return the plaintext size error for an e2e paste", async () => {
+        // 2 MB of ciphertext is below the e2e limit: the plaintext check must not apply to it
+        const r = await createPasteShare({ ...e2eParams, paste: e2eText(2_000_000) });
+        expect(r.share).toBeDefined();
+      });
+
+      it("rejects an empty e2e paste as empty content", async () => {
+        const r = await createPasteShare({ ...e2eParams, paste: "" });
+        expect(r.errorCode).toBe(ErrorCode.PASTE_CONTENT_EMPTY);
+      });
+
+      it("keeps the e2e paste as is when a password is set", async () => {
+        const paste = e2eText(40);
+        const r = await createPasteShare({ ...e2eParams, paste, password: "password123" });
+        expect(r.share).toBeDefined();
+        const data = mockCreate.mock.calls[0][0].data;
+        expect(data.paste).toBe(paste);
+        expect(data.pasteEncrypted).toBe(false);
+        expect(data.e2e).toBe(true);
+        expect(data.password).toBe("hashed_password123");
+      });
+
+      it("leaves non e2e behavior unchanged", async () => {
+        await createPasteShare({
+          paste: "hi",
+          pastelanguage: "PLAINTEXT",
+          context: authed,
+          password: "password123",
+        });
+        expect(mockCreate.mock.calls[0][0].data).toMatchObject({
+          paste: "enc_hi_password123",
+          pasteEncrypted: true,
+          e2e: false,
+        });
+        const r = await createPasteShare({
+          paste: e2eText(40),
+          pastelanguage: "PLAINTEXT",
+          context: authed,
+        });
+        expect(r.share).toBeDefined();
+        expect(mockCreate.mock.calls[1][0].data.e2e).toBe(false);
       });
     });
   });

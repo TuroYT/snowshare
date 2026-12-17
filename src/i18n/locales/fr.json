@@ -863,7 +863,11 @@
       "paste_content_required_for_password_change": "Ressaisissez le contenu pour changer ou retirer le mot de passe d'une paste protégée.",
       "paste_password_required_for_content_change": "Saisissez un mot de passe (actuel ou nouveau) pour modifier le contenu d'une paste protégée.",
       "password_unchanged": "Le nouveau mot de passe doit être différent de l'actuel",
-      "concurrent_update": "Votre compte a changé pendant l'enregistrement. Rechargez la page et réessayez."
+      "concurrent_update": "Votre compte a changé pendant l'enregistrement. Rechargez la page et réessayez.",
+      "e2e_invalid_payload": "Le contenu chiffré est invalide. Rechargez la page et réessayez.",
+      "e2e_content_locked": "Ce partage est chiffré de bout en bout : son contenu ne peut pas être modifié.",
+      "e2e_key_required": "Ce partage est chiffré de bout en bout et le lien n'a pas de clé. Ouvrez le lien complet, y compris la partie après #.",
+      "e2e_email_unavailable": "Les partages chiffrés de bout en bout ne peuvent pas être envoyés par e-mail d'ici. Envoyez vous-même le lien complet."
     },
     "file_protected": "Fichier protégé",
     "file_count": "{{count}} fichiers",
@@ -946,7 +950,9 @@
     "protected_file": "Fichier protégé par mot de passe",
     "protected_paste": "Paste protégé par mot de passe",
     "unavailable": "Ce partage n'est plus disponible",
-    "shared_via": "Partagé via {{appName}}"
+    "shared_via": "Partagé via {{appName}}",
+    "e2e_file": "Fichier chiffré",
+    "e2e_paste": "Paste chiffré"
   },
   "reverse_shares": {
     "title": "Demandes de dépôt",
@@ -1007,5 +1013,23 @@
   },
   "api_docs": {
     "title": "Référence de l’API"
+  },
+  "e2e": {
+    "toggle_label": "Chiffrement de bout en bout",
+    "toggle_desc_paste": "Le texte est chiffré dans votre navigateur. Le serveur ne peut pas le lire.",
+    "toggle_desc_file": "Les fichiers, leurs noms et la note sont chiffrés dans votre navigateur. Le serveur ne peut pas les lire.",
+    "toggle_warning": "La clé n'existe que dans le lien. Gardez le lien complet : sans lui, personne ne peut ouvrir le partage, pas même vous.",
+    "success_notice": "Chiffré de bout en bout. La clé est la partie après # dans ce lien et n'est enregistrée nulle part ailleurs. Copiez le lien complet maintenant : si vous le perdez, le partage ne pourra plus être ouvert.",
+    "encrypt_error": "Le chiffrement a échoué dans ce navigateur.",
+    "key_missing": "Ce partage est chiffré de bout en bout, mais le lien n'a pas de clé. Ouvrez le lien complet, y compris la partie après #.",
+    "key_invalid": "La clé du lien n'ouvre pas ce partage. Vérifiez que le lien a été copié en entier.",
+    "badge": "Chiffré de bout en bout",
+    "profile_locked": "Chiffré de bout en bout : le contenu ne peut pas être modifié ici. Vous pouvez toujours changer le mot de passe et l'expiration.",
+    "profile_hidden": "Contenu masqué : seul le lien complet (avec sa clé) ouvre ce partage.",
+    "file_decrypt_error": "Le fichier n'a pas pu être déchiffré. Il est peut-être abîmé, ou la clé du lien est fausse.",
+    "preview_too_large": "Ce fichier est trop gros pour l'aperçu. Téléchargez-le.",
+    "meta_too_long": "La note ou un nom de fichier est trop long pour un partage chiffré de bout en bout. Raccourcissez-le puis réessayez.",
+    "download_too_large": "Ce fichier est trop gros pour être enregistré dans ce navigateur sans son assistant de téléchargement (souvent bloqué en navigation privée). Ouvrez le lien dans une fenêtre normale de Chrome, Edge ou Firefox.",
+    "paste_too_large": "Ce texte est trop long ({{max}} Mo maximum)."
   }
 }

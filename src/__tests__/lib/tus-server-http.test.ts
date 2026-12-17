@@ -2,6 +2,12 @@
 
 // Integration test: the real tus protocol (@tus/server + @tus/file-store) driven over HTTP with
 // the production hooks from tus-server.ts and fully mocked libs.
+
+// tus-server.ts imports e2e-format.ts with a `.js` specifier (server.js loads it through tsx)
+jest.mock("../../lib/e2e-format.js", () => jest.requireActual("@/lib/e2e-format"), {
+  virtual: true,
+});
+
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";

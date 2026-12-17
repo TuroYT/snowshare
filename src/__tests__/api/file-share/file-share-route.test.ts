@@ -11,7 +11,7 @@ jest.mock("@/lib/storage", () => ({
 }));
 
 jest.mock("@/lib/prisma", () => ({
-  prisma: { share: { updateMany: jest.fn() } },
+  prisma: { share: { updateMany: jest.fn(), findUnique: jest.fn() } },
 }));
 
 jest.mock("@/lib/access-log", () => ({
@@ -36,10 +36,13 @@ import { NextRequest } from "next/server";
 import { GET, POST } from "@/app/(shares)/f/[slug]/api/route";
 import { getFileShare } from "@/app/api/shares/(fileShare)/fileshare";
 import { getStorageFileSize } from "@/lib/storage";
-import { consumeView } from "@/lib/share-access";
+import { consumeView, createDownloadToken } from "@/lib/share-access";
+import { prisma } from "@/lib/prisma";
+import { getClientIp } from "@/lib/getClientIp";
 import { streamStoredFile } from "@/lib/file-response";
 import { logShareAccess } from "@/lib/access-log";
 import { ErrorCode } from "@/lib/api-errors";
+import { DOWNLOAD_GRANT_MAX_SECONDS } from "@/lib/share-constants";
 
 const mockGetFileShare = getFileShare as jest.Mock;
 const mockGetSize = getStorageFileSize as jest.Mock;
@@ -61,6 +64,8 @@ function get(query = "") {
   return new NextRequest(`http://localhost/f/my-slug/api${query}`);
 }
 
+const mockFindShare = prisma.share.findUnique as jest.Mock;
+
 describe("file share API route", () => {
   beforeAll(() => {
     process.env.NEXTAUTH_SECRET = "test-secret-for-file-share-route";
@@ -74,6 +79,106 @@ describe("file share API route", () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  describe("refresh action (E2E ZIP built in the browser)", () => {
+    const e2eShare = { id: "share-1", type: "FILE", e2e: true, expiresAt: null };
+    const tokenFor = (purpose: "download" | "access", shareId = "share-1", ttl?: number) =>
+      createDownloadToken(shareId, purpose, getClientIp(post({})), ttl);
+
+    it("swaps a valid download token for a new one without counting a view", async () => {
+      mockFindShare.mockResolvedValue(e2eShare);
+      const res = await POST(post({ action: "refresh", token: tokenFor("download") }), params());
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(typeof body.token).toBe("string");
+      expect(body.tokenExpiresIn).toBeGreaterThan(0);
+      expect(mockConsumeView).not.toHaveBeenCalled();
+      expect(mockGetFileShare).not.toHaveBeenCalled();
+    });
+
+    it("keeps the original grant time, so renewals stop 24 hours after the view", async () => {
+      mockFindShare.mockResolvedValue(e2eShare);
+      const ip = getClientIp(post({}));
+      const now = Math.floor(Date.now() / 1000);
+      const grantedAt = now - DOWNLOAD_GRANT_MAX_SECONDS + 60; // one minute left
+      const res = await POST(
+        post({
+          action: "refresh",
+          token: createDownloadToken("share-1", "download", ip, 900, grantedAt),
+        }),
+        params()
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.tokenExpiresIn).toBeLessThanOrEqual(60);
+      expect(body.token.split(".")[2]).toBe(String(grantedAt));
+
+      const late = createDownloadToken(
+        "share-1",
+        "download",
+        ip,
+        900,
+        now - DOWNLOAD_GRANT_MAX_SECONDS
+      );
+      const refused = await POST(post({ action: "refresh", token: late }), params());
+      expect((await refused.json()).code).toBe("TOKEN_INVALID_OR_EXPIRED");
+    });
+
+    it("refuses a legacy token without a grant time, and a tampered grant time", async () => {
+      mockFindShare.mockResolvedValue(e2eShare);
+      const token = tokenFor("download");
+      const [purpose, expiresAt, grantedAt, signature] = token.split(".");
+      for (const bad of [
+        `${purpose}.${expiresAt}.${signature}`,
+        `${purpose}.${expiresAt}.${Number(grantedAt) + 3600}.${signature}`,
+      ]) {
+        const res = await POST(post({ action: "refresh", token: bad }), params());
+        expect((await res.json()).code).toBe("TOKEN_INVALID_OR_EXPIRED");
+      }
+    });
+
+    it.each([
+      ["no token", undefined, 400],
+      ["a non-string token", 42, 400],
+    ])("refuses %s", async (_label, token, status) => {
+      mockFindShare.mockResolvedValue(e2eShare);
+      const res = await POST(post({ action: "refresh", token }), params());
+      expect(res.status).toBe(status);
+    });
+
+    it("refuses an expired, foreign or access token", async () => {
+      mockFindShare.mockResolvedValue(e2eShare);
+      for (const token of [
+        tokenFor("download", "share-1", -10),
+        tokenFor("download", "other-share"),
+        tokenFor("access"),
+        "garbage",
+      ]) {
+        const res = await POST(post({ action: "refresh", token }), params());
+        expect((await res.json()).code).toBe(ErrorCode.TOKEN_INVALID_OR_EXPIRED);
+      }
+    });
+
+    it("only serves end-to-end encrypted file shares", async () => {
+      mockFindShare.mockResolvedValue({ ...e2eShare, e2e: false });
+      let res = await POST(post({ action: "refresh", token: tokenFor("download") }), params());
+      expect((await res.json()).code).toBe(ErrorCode.TOKEN_INVALID_OR_EXPIRED);
+
+      mockFindShare.mockResolvedValue({ ...e2eShare, type: "PASTE" });
+      res = await POST(post({ action: "refresh", token: tokenFor("download") }), params());
+      expect((await res.json()).code).toBe(ErrorCode.FILE_NOT_FOUND);
+
+      mockFindShare.mockResolvedValue(null);
+      res = await POST(post({ action: "refresh", token: tokenFor("download") }), params());
+      expect((await res.json()).code).toBe(ErrorCode.FILE_NOT_FOUND);
+    });
+
+    it("stops renewing once the share has expired", async () => {
+      mockFindShare.mockResolvedValue({ ...e2eShare, expiresAt: new Date(Date.now() - 1000) });
+      const res = await POST(post({ action: "refresh", token: tokenFor("download") }), params());
+      expect((await res.json()).code).toBe(ErrorCode.SHARE_EXPIRED);
+    });
   });
 
   describe("POST body shape", () => {
@@ -186,6 +291,85 @@ describe("file share API route", () => {
         requiresPassword: false,
         isBulk: false,
         note: "hello",
+      });
+    });
+
+    describe("end-to-end encrypted shares", () => {
+      const META = "e2e1." + "A".repeat(16) + "." + "B".repeat(40);
+
+      it("returns the e2e flag and encrypted metadata of a single file", async () => {
+        mockGetFileShare.mockResolvedValue({
+          storageKey: "key",
+          originalFilename: "file",
+          share: { note: null, e2e: true, e2eMeta: META },
+        });
+        mockGetSize.mockResolvedValue(64);
+        const data = await (await POST(post({ action: "info" }), params())).json();
+        expect(data).toMatchObject({ e2e: true, e2eMeta: META, fileSize: 64, isBulk: false });
+      });
+
+      it("returns a null e2eMeta when an e2e share has none", async () => {
+        mockGetFileShare.mockResolvedValue({
+          storageKey: "key",
+          originalFilename: "file",
+          share: { e2e: true },
+        });
+        mockGetSize.mockResolvedValue(64);
+        const data = await (await POST(post({ action: "info" }), params())).json();
+        expect(data.e2e).toBe(true);
+        expect(data.e2eMeta).toBeNull();
+      });
+
+      it("adds no e2e key to the response of a regular single file", async () => {
+        mockGetFileShare.mockResolvedValue({
+          storageKey: "key",
+          originalFilename: "a.txt",
+          share: { note: null, e2e: false, e2eMeta: null },
+        });
+        mockGetSize.mockResolvedValue(1);
+        const data = await (await POST(post({ action: "info" }), params())).json();
+        expect(data).not.toHaveProperty("e2e");
+        expect(data).not.toHaveProperty("e2eMeta");
+      });
+
+      it("returns the share metadata and per-file metadata of a bulk share", async () => {
+        const fileMeta = "e2e1." + "C".repeat(16) + "." + "D".repeat(40);
+        mockGetFileShare.mockResolvedValue({
+          isBulk: true,
+          share: {
+            id: "s1",
+            password: null,
+            note: null,
+            e2e: true,
+            e2eMeta: META,
+            files: [
+              { originalName: "f1", relativePath: null, size: BigInt(10), e2eMeta: fileMeta },
+              { originalName: "f2", relativePath: null, size: BigInt(5), e2eMeta: null },
+            ],
+          },
+        });
+        const data = await (await POST(post({ action: "info" }), params())).json();
+        expect(data.e2e).toBe(true);
+        expect(data.e2eMeta).toBe(META);
+        expect(data.files[0].e2eMeta).toBe(fileMeta);
+        expect(data.files[1].e2eMeta).toBeNull();
+      });
+
+      it("adds no e2e key to the files of a regular bulk share", async () => {
+        mockGetFileShare.mockResolvedValue({
+          isBulk: true,
+          share: {
+            id: "s1",
+            password: null,
+            note: null,
+            e2e: false,
+            files: [{ originalName: "a", relativePath: null, size: BigInt(1), e2eMeta: null }],
+          },
+        });
+        const data = await (await POST(post({ action: "info" }), params())).json();
+        expect(data).not.toHaveProperty("e2e");
+        expect(data).not.toHaveProperty("e2eMeta");
+        expect(data.files[0]).not.toHaveProperty("e2eMeta");
       });
     });
 

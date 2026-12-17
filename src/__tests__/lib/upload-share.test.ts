@@ -50,6 +50,7 @@ import { isS3Enabled, uploadToStorage } from "@/lib/storage";
 import { lookupIpGeolocation } from "@/lib/ip-geolocation";
 import { generateRandomSlug, hashPassword, MAX_ANON_EXPIRY_DAYS } from "@/lib/security";
 import { ErrorCode } from "@/lib/api-errors";
+import { E2E_META_MAX_LENGTH } from "@/lib/e2e-format";
 import { MultipartError, type MultipartErrorKind } from "@/lib/multipart-upload";
 import { getUploadDir, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/lib/constants";
 import {
@@ -146,6 +147,8 @@ describe("upload-share", () => {
         expiresAt: null,
         maxViews: null,
         note: null,
+        e2e: false,
+        e2eMeta: null,
       });
       expect(mockFindUnique).not.toHaveBeenCalled();
     });
@@ -274,6 +277,77 @@ describe("upload-share", () => {
       const empty = await validateUploadOptions({ note: "" }, USER);
       expect(empty.note).toBeNull();
     });
+
+    describe("end-to-end encryption", () => {
+      const META = "e2e1." + "A".repeat(16) + "." + "B".repeat(40);
+
+      it.each(["1", "true", true])("parses the e2e flag %p", async (flag) => {
+        const result = await validateUploadOptions({ e2e: flag }, USER);
+        expect(result.e2e).toBe(true);
+        expect(result.e2eMeta).toBeNull();
+      });
+
+      it.each(["0", "false", "yes", "", null, undefined, false])(
+        "treats the e2e flag %p as off",
+        async (flag) => {
+          expect((await validateUploadOptions({ e2e: flag }, USER)).e2e).toBe(false);
+        }
+      );
+
+      it("accepts valid encrypted metadata and returns it", async () => {
+        const result = await validateUploadOptions({ e2e: "1", e2eMeta: META }, USER);
+        expect(result).toMatchObject({ e2e: true, e2eMeta: META });
+      });
+
+      it("drops the plaintext note of an e2e share", async () => {
+        const result = await validateUploadOptions({ e2e: "1", note: "secret note" }, USER);
+        expect(result.note).toBeNull();
+      });
+
+      it("still keeps the note of a regular share", async () => {
+        expect((await validateUploadOptions({ note: "hi" }, USER)).note).toBe("hi");
+      });
+
+      it("accepts metadata at the maximum length and rejects one more character", async () => {
+        const atMax = "e2e1." + "A".repeat(16) + "." + "B".repeat(E2E_META_MAX_LENGTH - 22);
+        expect(atMax).toHaveLength(E2E_META_MAX_LENGTH);
+        await expect(
+          validateUploadOptions({ e2e: "1", e2eMeta: atMax }, USER)
+        ).resolves.toMatchObject({ e2eMeta: atMax });
+        await expect(
+          validateUploadOptions({ e2e: "1", e2eMeta: atMax + "B" }, USER)
+        ).rejects.toMatchObject({ status: 400, code: ErrorCode.E2E_INVALID_PAYLOAD });
+      });
+
+      it.each([
+        ["plaintext", "my secret name.txt"],
+        ["a wrong prefix", "e2e2." + "A".repeat(16) + "." + "B".repeat(40)],
+        ["a too short ciphertext", "e2e1." + "A".repeat(16) + "." + "B".repeat(21)],
+      ])("rejects %s as encrypted metadata", async (_label, e2eMeta) => {
+        await expect(validateUploadOptions({ e2e: "1", e2eMeta }, USER)).rejects.toMatchObject({
+          status: 400,
+          code: ErrorCode.E2E_INVALID_PAYLOAD,
+        });
+      });
+
+      it("rejects encrypted metadata without the e2e flag, even if well formed", async () => {
+        const error = await validateUploadOptions({ e2eMeta: META }, USER).catch((e) => e);
+        expect(error).toBeInstanceOf(UploadError);
+        expect(error).toMatchObject({ status: 400, code: ErrorCode.E2E_INVALID_PAYLOAD });
+        await expect(
+          validateUploadOptions({ e2e: "0", e2eMeta: META }, USER)
+        ).rejects.toMatchObject({ code: ErrorCode.E2E_INVALID_PAYLOAD });
+      });
+
+      it("treats an empty e2eMeta as absent", async () => {
+        const result = await validateUploadOptions({ e2e: "1", e2eMeta: "" }, USER);
+        expect(result.e2eMeta).toBeNull();
+        await expect(validateUploadOptions({ e2eMeta: "" }, USER)).resolves.toMatchObject({
+          e2e: false,
+          e2eMeta: null,
+        });
+      });
+    });
   });
 
   describe("resolveUploadOptions", () => {
@@ -302,6 +376,8 @@ describe("upload-share", () => {
       expiresAt: new Date("2030-01-01T00:00:00.000Z"),
       maxViews: 3,
       note: "hello",
+      e2e: false,
+      e2eMeta: null,
     };
 
     it("creates a single file share with the given slug and size", async () => {
@@ -321,6 +397,8 @@ describe("upload-share", () => {
           isBulk: false,
           maxViews: 3,
           note: "hello",
+          e2e: false,
+          e2eMeta: null,
         },
       });
       expect(mockLookup).toHaveBeenCalledWith("1.2.3.4");
@@ -376,6 +454,31 @@ describe("upload-share", () => {
     it("rethrows non-object errors", async () => {
       mockCreate.mockRejectedValue("boom");
       await expect(createFileShareRecord(options, USER, { isBulk: false })).rejects.toBe("boom");
+    });
+  });
+
+  describe("createFileShareRecord with end-to-end encryption", () => {
+    it("stores the e2e flag and the encrypted metadata", async () => {
+      const meta = "e2e1." + "A".repeat(16) + "." + "B".repeat(40);
+      mockCreate.mockResolvedValue({ id: "s9" });
+      await createFileShareRecord(
+        {
+          slug: "my-slug",
+          passwordHash: null,
+          expiresAt: null,
+          maxViews: null,
+          note: null,
+          e2e: true,
+          e2eMeta: meta,
+        },
+        USER,
+        { isBulk: false, size: 10 }
+      );
+      expect(mockCreate.mock.calls[0][0].data).toMatchObject({
+        e2e: true,
+        e2eMeta: meta,
+        note: null,
+      });
     });
   });
 
