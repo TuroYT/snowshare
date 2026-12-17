@@ -1,6 +1,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { normalizeEmail, isEmailTaken } from "@/lib/normalize-email";
 import { NextRequest, NextResponse } from "next/server";
 import {
   isValidEmail,
@@ -243,7 +244,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const {
-      email,
+      email: rawEmail,
       name,
       password,
       isAdmin: makeAdmin,
@@ -251,6 +252,7 @@ export async function POST(request: NextRequest) {
       mustChangePassword,
     } = await request.json();
 
+    const email = typeof rawEmail === "string" ? normalizeEmail(rawEmail) : rawEmail;
     const validationError = validateNewUser(
       request,
       email,
@@ -261,8 +263,7 @@ export async function POST(request: NextRequest) {
     if (validationError) return validationError;
     const ssoAutoLinkBool = ssoAutoLink === true;
 
-    const existingUser = await prisma.user.findUnique({ where: { email } });
-    if (existingUser) {
+    if (await isEmailTaken(email)) {
       return apiError(request, ErrorCode.USER_ALREADY_EXISTS);
     }
 

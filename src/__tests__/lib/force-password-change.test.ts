@@ -9,6 +9,7 @@
 const mockPrisma = {
   settings: { findFirst: jest.fn() },
   user: { findUnique: jest.fn() },
+  $queryRaw: jest.fn(),
   oAuthProvider: { findMany: jest.fn() },
 };
 jest.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));

@@ -16,6 +16,7 @@ jest.mock("@/lib/prisma", () => ({
       findUnique: jest.fn(),
       update: jest.fn(),
     },
+    $queryRaw: jest.fn(),
   },
 }));
 
@@ -31,6 +32,7 @@ import { NextRequest } from "next/server";
 const mockTokenFindFirst = prisma.verificationToken.findUnique as jest.Mock;
 const mockTokenDelete = prisma.verificationToken.delete as jest.Mock;
 const mockUserFindUnique = prisma.user.findUnique as jest.Mock;
+const mockQueryRaw = prisma.$queryRaw as jest.Mock;
 const mockUserUpdate = prisma.user.update as jest.Mock;
 
 function makeRequest(params: Record<string, string>): NextRequest {
@@ -50,6 +52,7 @@ describe("GET /api/auth/verify-email", () => {
     jest.clearAllMocks();
     mockTokenDelete.mockResolvedValue({});
     mockUserUpdate.mockResolvedValue({});
+    mockQueryRaw.mockResolvedValue([]);
   });
 
   describe("parameter validation", () => {
@@ -121,7 +124,7 @@ describe("GET /api/auth/verify-email", () => {
       expect(data.success).toBe(true);
       expect(mockUserUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { email: "user@example.com" },
+          where: { id: "user-1" },
           data: expect.objectContaining({ emailVerified: expect.any(Date) }),
         })
       );
@@ -174,6 +177,112 @@ describe("GET /api/auth/verify-email", () => {
       const response = await GET(req);
 
       expect(response.status).toBe(500);
+    });
+  });
+});
+
+describe("GET /api/auth/verify-email: e-mail case", () => {
+  beforeEach(() => {
+    jest.resetAllMocks();
+    mockTokenDelete.mockResolvedValue({});
+    mockUserUpdate.mockResolvedValue({});
+    mockQueryRaw.mockResolvedValue([]);
+  });
+
+  it("looks the token and the account up by the exact address of the link, then updates by id", async () => {
+    mockTokenFindFirst.mockResolvedValueOnce({ expires: FUTURE });
+    mockUserFindUnique.mockResolvedValueOnce({ id: "user-1", email: "User@Example.com" });
+    const response = await GET(makeRequest({ token: "t", email: "User@Example.com" }));
+
+    expect(response.status).toBe(200);
+    expect(mockTokenFindFirst.mock.calls[0][0].where.identifier_token.identifier).toBe(
+      "email-verify:User@Example.com"
+    );
+    expect(mockUserFindUnique.mock.calls[0][0].where).toEqual({ email: "User@Example.com" });
+    expect(mockUserUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "user-1" } })
+    );
+  });
+
+  it("verifies a legacy account found by a single lower() match", async () => {
+    mockTokenFindFirst.mockResolvedValueOnce({ expires: FUTURE });
+    mockUserFindUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: "user-1", email: "uSER@Example.com" });
+    mockQueryRaw.mockResolvedValueOnce([{ id: "user-1" }]);
+    const response = await GET(makeRequest({ token: "t", email: "User@Example.com" }));
+
+    expect(response.status).toBe(200);
+    expect(mockUserUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "user-1" } })
+    );
+  });
+
+  it("does not verify an account whose address differs from the token's", async () => {
+    mockTokenFindFirst.mockResolvedValueOnce({ expires: FUTURE });
+    mockUserFindUnique.mockResolvedValueOnce({ id: "user-2", email: "other@example.com" });
+    const response = await GET(makeRequest({ token: "t", email: "user@example.com" }));
+
+    expect(response.status).toBe(404);
+    expect(mockUserUpdate).not.toHaveBeenCalled();
+  });
+
+  it("does not fall back to the lowercase form of the address for the token", async () => {
+    mockTokenFindFirst.mockResolvedValueOnce(null);
+    const response = await GET(makeRequest({ token: "t", email: "User@Example.com" }));
+
+    expect(response.status).toBe(400);
+    expect(mockTokenFindFirst).toHaveBeenCalledTimes(1);
+    expect(mockUserUpdate).not.toHaveBeenCalled();
+  });
+
+  it("does not look twice when the address is already lowercase", async () => {
+    mockTokenFindFirst.mockResolvedValueOnce(null);
+    const response = await GET(makeRequest({ token: "t", email: "user@example.com" }));
+
+    expect(response.status).toBe(400);
+    expect(mockTokenFindFirst).toHaveBeenCalledTimes(1);
+  });
+
+  describe("BOB@x.com and bob@x.com are two accounts", () => {
+    beforeEach(() => {
+      const tokens: Record<string, true> = {
+        "email-verify:BOB@x.com|tokenU2": true,
+        "email-verify:bob@x.com|tokenU3": true,
+      };
+      const users: Record<string, { id: string; email: string }> = {
+        "BOB@x.com": { id: "u2", email: "BOB@x.com" },
+        "bob@x.com": { id: "u3", email: "bob@x.com" },
+      };
+      mockTokenFindFirst.mockImplementation(
+        async ({
+          where,
+        }: {
+          where: { identifier_token: { identifier: string; token: string } };
+        }) =>
+          tokens[`${where.identifier_token.identifier}|${where.identifier_token.token}`]
+            ? { expires: FUTURE }
+            : null
+      );
+      mockUserFindUnique.mockImplementation(
+        async ({ where }: { where: { email?: string } }) => users[where.email ?? ""] ?? null
+      );
+    });
+
+    it("a token verifies only its own account", async () => {
+      expect((await GET(makeRequest({ token: "tokenU2", email: "BOB@x.com" }))).status).toBe(200);
+      expect(mockUserUpdate.mock.calls.map((c) => c[0].where)).toEqual([{ id: "u2" }]);
+
+      mockUserUpdate.mockClear();
+      expect((await GET(makeRequest({ token: "tokenU3", email: "bob@x.com" }))).status).toBe(200);
+      expect(mockUserUpdate.mock.calls.map((c) => c[0].where)).toEqual([{ id: "u3" }]);
+    });
+
+    it("a token does not work with the other account's address", async () => {
+      expect((await GET(makeRequest({ token: "tokenU2", email: "bob@x.com" }))).status).toBe(400);
+      expect((await GET(makeRequest({ token: "tokenU3", email: "BOB@x.com" }))).status).toBe(400);
+      expect(mockUserUpdate).not.toHaveBeenCalled();
     });
   });
 });
