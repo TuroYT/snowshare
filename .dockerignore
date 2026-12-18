@@ -13,7 +13,10 @@ out
 # Env and local files
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
 
 # VCS
 .git
@@ -23,6 +26,14 @@ out
 .DS_Store
 *.swp
 .vscode
+
+# Agent tooling, worktrees and local notes
+.claude
+.worktrees
+memory
+_bmad
+_bmad-output
+graphify-out
 
 # Tests & coverage
 coverage

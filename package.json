@@ -14,6 +14,7 @@
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "lint:fix": "eslint . --ext .js,.jsx,.ts,.tsx --fix",
     "cleanup:expired": "tsx scripts/cleanup-expired-shares.ts",
+    "secret:rotate": "tsx scripts/rotate-nextauth-secret.ts",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",

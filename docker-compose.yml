@@ -33,8 +33,14 @@ services:
       PRISMA_CLIENT_ENGINE_TYPE: library
       ALLOW_SIGNUP: true
       NEXTAUTH_URL: http://localhost:3000
-      # CHANGE ME: generate a real secret before deploying, e.g. `openssl rand -base64 32`
-      NEXTAUTH_SECRET: changeme-in-prod
+      # Required: set it in your environment or in a .env file next to this file.
+      # Generate one with `openssl rand -base64 32` (at least 32 characters).
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:?Set NEXTAUTH_SECRET in your environment or .env (openssl rand -base64 32)}
+      # Number of reverse proxies in front of the app (nginx, Traefik, Caddy...).
+      # Leave at 0 if port 3000 is exposed directly: X-Forwarded-For is then ignored.
+      # Set it to 1 (or the number of proxies) behind a reverse proxy, otherwise every
+      # visitor shares the proxy's IP for quotas and rate limiting.
+      TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-0}
       NODE_ENV: production
     ports:
       - "3000:3000"
