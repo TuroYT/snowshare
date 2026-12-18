@@ -20,6 +20,9 @@ const tsJestOptions = {
 const config = {
   testEnvironment: "jest-environment-jsdom",
   setupFilesAfterEnv: ["<rootDir>/jest.setup.js"],
+  // The self-hosted runner runs several PR workflows at once; with coverage on, a test that takes
+  // 2 s locally can exceed the 5 s default there
+  testTimeout: 20000,
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1",
   },
