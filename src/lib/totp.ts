@@ -97,11 +97,19 @@ export function totpAuthUrl(secret: string, account: string, issuer: string): st
   return `otpauth://totp/${label}?${params}`;
 }
 
+function encryptionKey(): string {
+  const key = process.env.NEXTAUTH_SECRET;
+  if (!key) {
+    throw new Error("NEXTAUTH_SECRET is required to encrypt two-factor secrets");
+  }
+  return key;
+}
+
 /** Secrets are stored encrypted with NEXTAUTH_SECRET. */
 export function sealTotpSecret(secret: string): string {
-  return encrypt(secret, process.env.NEXTAUTH_SECRET ?? "");
+  return encrypt(secret, encryptionKey());
 }
 
 export function openTotpSecret(sealed: string): string {
-  return decrypt(sealed, process.env.NEXTAUTH_SECRET ?? "");
+  return decrypt(sealed, encryptionKey());
 }

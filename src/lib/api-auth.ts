@@ -16,6 +16,7 @@ export interface ApiAuthResult {
 }
 
 const AUTH_USER_SELECT = { id: true, name: true, email: true, isAdmin: true } as const;
+const API_KEY_USER_SELECT = { ...AUTH_USER_SELECT, mustChangePassword: true } as const;
 
 /**
  * Resolves a `Bearer sk_...` API key. Returns null when the header carries no API key,
@@ -42,7 +43,7 @@ async function authenticateWithApiKey(
     where: { keyHash },
     include: {
       user: {
-        select: AUTH_USER_SELECT,
+        select: API_KEY_USER_SELECT,
       },
     },
   });
@@ -56,12 +57,18 @@ async function authenticateWithApiKey(
     return { user: null, authMethod: null };
   }
 
+  // Same gate as sessions: a forced password change blocks every request until it is done
+  const { mustChangePassword, ...user } = apiKey.user;
+  if (mustChangePassword) {
+    return { user: null, authMethod: null };
+  }
+
   // Fire and forget: the response does not wait for lastUsedAt
   prisma.apiKey
     .update({ where: { id: apiKey.id }, data: { lastUsedAt: new Date() } })
     .catch((err: Error) => console.warn("[api-auth] Failed to update lastUsedAt:", err.message));
 
-  return { user: apiKey.user, authMethod: "apikey" };
+  return { user, authMethod: "apikey" };
 }
 
 /** Resolution order: `Bearer sk_...` API key, then NextAuth session, then anonymous. */

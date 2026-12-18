@@ -11,7 +11,7 @@ import {
 } from "@/lib/constants";
 import { apiError, internalError, ErrorCode } from "@/lib/api-errors";
 import { hashPassword } from "@/lib/security";
-import { revokePasswordResetTokens } from "@/lib/password-reset";
+import { revokePasswordResetTokens, revokeUserApiKeys } from "@/lib/password-reset";
 import { deleteShareFiles } from "@/lib/storage";
 import { emitShareEvent } from "@/lib/webhooks";
 import type { Prisma } from "@/generated/prisma";
@@ -197,6 +197,7 @@ async function setUserPassword(
       },
     }),
     revokePasswordResetTokens(userId),
+    revokeUserApiKeys(userId),
   ]);
   return NextResponse.json({ success: true });
 }

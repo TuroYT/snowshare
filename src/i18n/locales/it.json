@@ -976,6 +976,7 @@
     "enable": "Attiva",
     "disable": "Disattiva",
     "code_label": "Codice di autenticazione",
+    "password_label": "Password attuale",
     "error": "Impossibile aggiornare l'autenticazione a due fattori. Riprova."
   },
   "reverse_shares": {

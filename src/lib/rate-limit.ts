@@ -48,7 +48,7 @@ interface Bucket {
   resetAt: number;
 }
 
-const MAX_ENTRIES = 50_000;
+let maxEntries = 50_000;
 
 const globalForRateLimit = globalThis as unknown as { __snowshareRateLimit?: Map<string, Bucket> };
 const store = (globalForRateLimit.__snowshareRateLimit ??= new Map<string, Bucket>());
@@ -63,19 +63,37 @@ function getBucket(scope: RateLimitScope, key: string, now: number): Bucket | un
   return bucket;
 }
 
+function isBlocked(id: string, bucket: Bucket): boolean {
+  const scope = id.slice(0, id.indexOf(":")) as RateLimitScope;
+  const rule = RATE_LIMITS[scope];
+  return !!rule && bucket.count >= rule.limit;
+}
+
+/**
+ * Makes room for one more entry. Expired buckets go first, then buckets that are not blocked
+ * (oldest first). A blocked bucket is only dropped when nothing else is left, so a flood of
+ * new keys cannot push a blocked client out of the store. Room is freed in small batches so a
+ * flood does not trigger a full scan on every insert.
+ */
 function evictIfFull(now: number) {
-  if (store.size < MAX_ENTRIES) return;
+  if (store.size < maxEntries) return;
   for (const [id, bucket] of store) {
     if (bucket.resetAt <= now) store.delete(id);
   }
-  // Still full: drop the oldest insertions (Map preserves insertion order)
-  const excess = store.size - MAX_ENTRIES + 1;
-  if (excess > 0) {
-    let removed = 0;
-    for (const id of store.keys()) {
-      store.delete(id);
-      if (++removed >= excess) break;
-    }
+  if (store.size < maxEntries) return;
+
+  let excess = store.size - maxEntries + Math.max(1, Math.ceil(maxEntries * 0.01));
+  for (const [id, bucket] of store) {
+    if (excess <= 0) return;
+    if (isBlocked(id, bucket)) continue;
+    store.delete(id);
+    excess--;
+  }
+  // Only blocked buckets remain: the memory bound still has to hold
+  for (const id of store.keys()) {
+    if (excess <= 0) return;
+    store.delete(id);
+    excess--;
   }
 }
 
@@ -138,6 +156,11 @@ export function rateLimitResponse(
   });
   response.headers.set("Retry-After", String(retryAfterSeconds));
   return response;
+}
+
+/** Test helper: overrides the store size bound (pass undefined to restore the default). */
+export function __setMaxEntries(max?: number): void {
+  maxEntries = max ?? 50_000;
 }
 
 /** Test helper: clears every counter. */
