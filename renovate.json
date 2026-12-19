@@ -34,42 +34,49 @@
     {
       "description": "Runtime dependencies use the fix prefix, as release-please bumps the version from it",
       "matchDepTypes": ["dependencies"],
-      "semanticCommitType": "fix"
+      "semanticCommitType": "fix",
+      "minimumReleaseAge": "3 days"
     },
     {
       "description": "Group all minor and patch updates of dev tooling in one PR",
       "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "dev dependencies (minor and patch)",
-      "semanticCommitType": "chore"
+      "semanticCommitType": "chore",
+      "minimumReleaseAge": "3 days"
     },
     {
       "description": "Group minor and patch updates of runtime dependencies in one PR",
       "matchDepTypes": ["dependencies"],
       "matchUpdateTypes": ["minor", "patch"],
       "matchPackageNames": ["!next", "!react", "!react-dom", "!next-auth"],
-      "groupName": "dependencies (minor and patch)"
+      "groupName": "dependencies (minor and patch)",
+      "minimumReleaseAge": "3 days"
     },
     {
       "description": "Core framework: one PR per package, never grouped, so a break is easy to trace",
       "matchPackageNames": ["next", "next-auth", "eslint-config-next"],
-      "groupName": null
+      "groupName": null,
+      "minimumReleaseAge": "3 days"
     },
     {
       "description": "Prisma client, CLI and adapters must move together",
       "matchPackageNames": ["prisma", "/^@prisma\\//"],
-      "groupName": "prisma"
+      "groupName": "prisma",
+      "minimumReleaseAge": "3 days"
     },
     {
       "description": "AWS SDK publishes almost daily: one PR per week",
       "matchPackageNames": ["/^@aws-sdk\\//", "/^@smithy\\//"],
       "groupName": "aws-sdk-js-v3 monorepo",
-      "schedule": ["before 6am on the first day of the month"]
+      "schedule": ["before 6am on the first day of the month"],
+      "minimumReleaseAge": "3 days"
     },
     {
       "description": "Fast-moving data packages: monthly only",
       "matchPackageNames": ["baseline-browser-mapping", "caniuse-lite", "browserslist"],
-      "schedule": ["before 6am on the first day of the month"]
+      "schedule": ["before 6am on the first day of the month"],
+      "minimumReleaseAge": "3 days"
     },
     {
       "description": "GitHub Actions: group minor and patch, keep digests pinned",
@@ -77,21 +84,24 @@
       "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
       "groupName": "github actions",
       "semanticCommitType": "ci",
-      "semanticCommitScope": "deps"
+      "semanticCommitScope": "deps",
+      "minimumReleaseAge": "3 days"
     },
     {
       "description": "GitHub Actions majors: own PR, ci prefix",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["major"],
       "semanticCommitType": "ci",
-      "semanticCommitScope": "deps"
+      "semanticCommitScope": "deps",
+      "minimumReleaseAge": "7 days"
     },
     {
       "description": "Docker base image: stay on the Node LTS line, no odd or major jumps without review",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["node"],
       "matchUpdateTypes": ["major"],
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": true,
+      "minimumReleaseAge": "7 days"
     },
     {
       "description": "Major updates need a human decision: list them on the dashboard, open the PR on approval",
