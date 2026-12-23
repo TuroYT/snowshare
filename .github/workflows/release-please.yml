@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   release-please:
-    runs-on: [self-hosted]
+    runs-on: pitlane
     timeout-minutes: 10
     permissions:
       contents: write

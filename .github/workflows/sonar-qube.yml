@@ -24,7 +24,8 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - run: npx jest --coverage --coverageReporters=lcov
+      # Two workers: this job runs next to the CI builds on the same host
+      - run: npx jest --ci --maxWorkers=2 --coverage --coverageReporters=lcov
       - uses: SonarSource/sonarqube-scan-action@7006c4492b2e0ee0f816d36501671557c97f5995 # v8.1.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

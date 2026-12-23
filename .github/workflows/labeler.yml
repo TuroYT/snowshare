@@ -1,13 +1,18 @@
 name: "Auto label pull requests"
 
+# GitHub blocks `pull_request_target` on public repositories by default, so this runs on
+# `pull_request`. Pull requests from forks get a read-only token there and are skipped.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize]
+
+permissions: {}
 
 jobs:
   label:
     name: Apply labels
     runs-on: pitlane
+    if: github.event.pull_request.head.repo.full_name == github.repository
     timeout-minutes: 5
     permissions:
       contents: read

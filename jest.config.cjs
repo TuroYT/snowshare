@@ -20,13 +20,18 @@ const tsJestOptions = {
 const config = {
   testEnvironment: "jest-environment-jsdom",
   setupFilesAfterEnv: ["<rootDir>/jest.setup.js"],
-  // The self-hosted runner runs several PR workflows at once; with coverage on, a test that takes
-  // 2 s locally can exceed the 5 s default there
-  testTimeout: 20000,
+  // The CI runners share one host: when several Next.js builds run at the same time, a test that
+  // takes milliseconds locally can stall for more than 20 s
+  testTimeout: process.env.CI ? 60000 : 20000,
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1",
   },
-  testPathIgnorePatterns: ["<rootDir>/node_modules/", "<rootDir>/.next/", "<rootDir>/.worktrees/", "<rootDir>/.claude/"],
+  testPathIgnorePatterns: [
+    "<rootDir>/node_modules/",
+    "<rootDir>/.next/",
+    "<rootDir>/.worktrees/",
+    "<rootDir>/.claude/",
+  ],
   transform: {
     "^.+\\.(ts|tsx)$": ["ts-jest", tsJestOptions],
     // ESM-only dependencies (see transformIgnorePatterns) are transpiled to CommonJS
