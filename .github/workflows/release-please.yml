@@ -17,10 +17,12 @@ concurrency:
 
 jobs:
   release-please:
-    runs-on: [self-hosted]
+    runs-on: pitlane
     timeout-minutes: 10
     permissions:
       contents: write
+      # To create and set its "autorelease" labels: without them a merged release PR is ignored
+      issues: write
       pull-requests: write
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}

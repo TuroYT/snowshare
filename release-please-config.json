@@ -5,6 +5,7 @@
       "release-type": "node",
       "package-name": "snowshare",
       "include-v-in-tag": true,
+      "include-component-in-tag": false,
       "changelog-path": "CHANGELOG.md",
       "bump-minor-pre-major": false,
       "pull-request-title-pattern": "chore: release ${version}"

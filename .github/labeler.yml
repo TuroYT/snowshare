@@ -19,7 +19,7 @@
       - any-glob-to-any-file:
           - "src/**/__tests__/**"
           - "src/**/*.test.*"
-          - "jest.config.js"
+          - "jest.config.cjs"
           - "jest.setup.js"
 
 "docs":
