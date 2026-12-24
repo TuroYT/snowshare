@@ -200,10 +200,10 @@ The repository uses GitHub Actions for CI/CD:
 
 - **build-self-hosted.yml**: Runs on push/PR to main/dev branches
   - Checkout code
-  - Setup Node.js 20
+  - Setup Node.js 24
   - Install dependencies (`npm ci`)
-  - Run linter (`npm run lint`)
-  - Build Docker image
+  - Run linter (`npm run lint`), type check and unit tests
+  - Build the application (`npm run build`), only if the checks above passed
 - **Triggered on**: `push` to main/dev, `pull_request` opened/synchronize/reopened
 - Tests are run via Jest framework (see Testing section)
 

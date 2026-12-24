@@ -14,44 +14,29 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  lint:
-    name: Lint
+  # One job for everything: each job pays its own wait for a runner, checkout and `npm ci`. On the
+  # Pitlane host, two `npm ci` at once took 4.5 minutes each on average, against about 1 minute alone.
+  checks:
+    name: Lint, test and build
     runs-on: pitlane
     if: github.event.pull_request.draft == false
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      - run: npm ci
-      - run: npx prisma generate
+      # The npm cache stays on the runner's disk; the lockfile pins every version and hash.
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - id: prisma
+        run: npx prisma generate
+      # A failed check does not hide the result of the next ones.
       - run: npm run lint
-      - run: npm run type-check
-
-  test:
-    name: Test
-    runs-on: pitlane
-    if: github.event.pull_request.draft == false
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-      - run: npm ci
-      - run: npm test -- --ci --coverage --coverageReporters=text-summary
-
-  build:
-    name: Build
-    needs: [lint, test]
-    runs-on: pitlane
-    if: github.event.pull_request.draft == false
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-      - run: npm ci
+      - name: Type check
+        if: ${{ !cancelled() && steps.prisma.outcome == 'success' }}
+        run: npx tsc --noEmit
+      - name: Unit tests
+        if: ${{ !cancelled() && steps.prisma.outcome == 'success' }}
+        run: npm test -- --ci --coverage --coverageReporters=text-summary
+      # Only when everything above passed.
       - run: npm run build
