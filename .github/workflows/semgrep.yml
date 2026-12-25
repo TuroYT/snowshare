@@ -26,32 +26,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # From PyPI (pip's cache stays on the runner host): the Docker image is 1.2 GB
+      # to download and unpack, several minutes on a runner that does not have it.
+      - name: Install Semgrep
+        run: |
+          python3 -m venv "$RUNNER_TEMP/semgrep"
+          "$RUNNER_TEMP/semgrep/bin/pip" install --quiet --require-hashes -r .github/semgrep/semgrep.lock
+          # On PATH, not called by its path: semgrep looks up its own helpers there.
+          echo "$RUNNER_TEMP/semgrep/bin" >> "$GITHUB_PATH"
       - name: Run Semgrep
         env:
           SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
-        run: |
-          docker run --rm \
-            --user "$(id -u):$(id -g)" \
-            -e HOME=/tmp \
-            -e SEMGREP_APP_TOKEN \
-            -e GITHUB_TOKEN \
-            -e GITHUB_REPOSITORY \
-            -e GITHUB_REF \
-            -e GITHUB_SHA \
-            -e GITHUB_EVENT_NAME \
-            -e GITHUB_EVENT_PATH \
-            -e GITHUB_HEAD_REF \
-            -e GITHUB_BASE_REF \
-            -e GITHUB_RUN_ID \
-            -e GITHUB_API_URL \
-            -e GITHUB_SERVER_URL \
-            -e GITHUB_ACTIONS=true \
-            -v "$GITHUB_WORKSPACE":/src \
-            -v "$GITHUB_EVENT_PATH":"$GITHUB_EVENT_PATH":ro \
-            -w /src \
-            returntocorp/semgrep \
-            semgrep ci --timeout 60 --timeout-threshold 3 --max-memory 5000 --oss-only \
-              --sarif-output=semgrep.sarif
+        run: >-
+          semgrep ci --timeout 60 --timeout-threshold 3 --max-memory 5000 --oss-only
+          --sarif-output=semgrep.sarif
       # Findings show up as annotations in the PR diff and in the Security tab.
       # Fork PRs get a read-only token, so the upload is skipped for them.
       - name: Upload findings to GitHub code scanning
