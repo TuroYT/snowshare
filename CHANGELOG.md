@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.1](https://github.com/TuroYT/snowshare/compare/v2.0.0...v2.0.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **deps:** patch the vulnerable transitive dependencies ([#465](https://github.com/TuroYT/snowshare/issues/465)) ([906a86d](https://github.com/TuroYT/snowshare/commit/906a86d64293bd947ff00272b7113ae855e67f1b))
+* **deps:** update dependency next to v16.5.3 ([#450](https://github.com/TuroYT/snowshare/issues/450)) ([3308141](https://github.com/TuroYT/snowshare/commit/3308141dbe8779b9a0b7b18d8bb1509e250ddd3e))
+
 ## [2.0.0](https://github.com/TuroYT/snowshare/compare/v1.5.12...v2.0.0) (2026-12-19)
 
 ### ⚠ BREAKING CHANGES
