@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   release-please:
-    runs-on: pitlane
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write

@@ -7,7 +7,7 @@ on:
 jobs:
   auto-assign:
     name: Auto assign issue to creator
-    runs-on: pitlane
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       issues: write

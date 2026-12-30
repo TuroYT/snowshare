@@ -14,7 +14,7 @@ concurrency:
 jobs:
   sonarqube:
     name: SonarQube Scan
-    runs-on: pitlane
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -23,9 +23,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+          cache: npm
       - run: npm ci
-      # Two workers: this job runs next to the CI builds on the same host
-      - run: npx jest --ci --maxWorkers=2 --coverage --coverageReporters=lcov
+      - run: npx jest --ci --coverage --coverageReporters=lcov
       - uses: SonarSource/sonarqube-scan-action@7006c4492b2e0ee0f816d36501671557c97f5995 # v8.1.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

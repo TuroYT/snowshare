@@ -16,7 +16,7 @@ concurrency:
 jobs:
   semgrep:
     name: Semgrep Scan
-    runs-on: pitlane
+    runs-on: ubuntu-latest
     if: github.event.pull_request.draft == false
     timeout-minutes: 20
     permissions:
@@ -26,8 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      # From PyPI (pip's cache stays on the runner host): the Docker image is 1.2 GB
-      # to download and unpack, several minutes on a runner that does not have it.
+      # From PyPI: the Docker image is 1.2 GB to download and unpack.
       - name: Install Semgrep
         run: |
           python3 -m venv "$RUNNER_TEMP/semgrep"

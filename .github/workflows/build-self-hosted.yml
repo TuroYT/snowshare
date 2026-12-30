@@ -14,11 +14,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # One job for everything: each job pays its own wait for a runner, checkout and `npm ci`. On the
-  # Pitlane host, two `npm ci` at once took 4.5 minutes each on average, against about 1 minute alone.
+  # One job for everything: each job pays its own wait for a runner, checkout and `npm ci`.
   checks:
     name: Lint, test and build
-    runs-on: pitlane
+    runs-on: ubuntu-latest
     if: github.event.pull_request.draft == false
     timeout-minutes: 30
     steps:
@@ -26,7 +25,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      # The npm cache stays on the runner's disk; the lockfile pins every version and hash.
+          cache: npm
       - run: npm ci --prefer-offline --no-audit --no-fund
       - id: prisma
         run: npx prisma generate
